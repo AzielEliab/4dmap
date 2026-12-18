@@ -11,6 +11,8 @@ from urllib.parse import parse_qs, urlparse
 from .anomalies import list_anomalies
 from .card import CardError
 from .chainfile import load_cards, save_cards
+from .data_layers import evaluate_layers_at_epoch, list_phase1_catalog
+from .viewer import viewer_config
 from .earth import describe_frame
 from .features import list_features, list_subsurface
 from .layers import fetch_satellite, fetch_topography, lidar_lookup, street_lookup
@@ -89,6 +91,42 @@ def make_server(host: str = LOOPBACK, port: int = DEFAULT_PORT) -> ThreadingHTTP
                     self._json(400, err.as_dict())
                     return
                 self._json(200, {"ok": True, "op": "uploads", "uploads": rows, "n": len(rows)})
+                return
+            if path == "/v1/layers/catalog":
+                qs = parse_qs(parsed.query)
+                include_held = (qs.get("include_held") or ["true"])[0].lower() != "false"
+                include_nc = (qs.get("include_non_commercial") or ["false"])[0].lower() == "true"
+                self._json(200, list_phase1_catalog(include_held=include_held, include_non_commercial=include_nc))
+                return
+            if path == "/v1/layers/epoch":
+                qs = parse_qs(parsed.query)
+                epoch = (qs.get("epoch") or ["1914"])[0]
+                raw_layers = (qs.get("layers") or [""])[0]
+                layer_ids = [s.strip() for s in raw_layers.split(",") if s.strip()] or None
+                try:
+                    self._json(200, evaluate_layers_at_epoch(epoch, layer_ids=layer_ids))
+                except CardError as err:
+                    self._json(400, err.as_dict())
+                return
+            if path == "/v1/viewer/config":
+                qs = parse_qs(parsed.query)
+                pref = (qs.get("preference") or ["auto"])[0]
+                ua = self.headers.get("User-Agent", "")
+                vw_raw = (qs.get("viewport_width") or [""])[0]
+                vw = int(vw_raw) if vw_raw.isdigit() else None
+                coarse = (qs.get("coarse_pointer") or ["false"])[0].lower() == "true"
+                touch_raw = (qs.get("max_touch_points") or ["0"])[0]
+                touch = int(touch_raw) if touch_raw.isdigit() else 0
+                self._json(
+                    200,
+                    viewer_config(
+                        pref,
+                        user_agent=ua,
+                        viewport_width=vw,
+                        coarse_pointer=coarse,
+                        max_touch_points=touch,
+                    ),
+                )
                 return
             if path == "/v1/layers/frame":
                 qs = parse_qs(parsed.query)

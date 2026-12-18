@@ -1,4 +1,11 @@
 import * as THREE from "/static/vendor/three.module.min.js";
+import {
+  clearViewerPreference,
+  createViewerState,
+  loadViewerPreference,
+  readBrowserEnv,
+  switchViewerEngine,
+} from "/static/viewer_engine.js";
 
 const ERAS = [1914, 1945, 1994, 2010];
 const OPENED_KEY = "4dmap-opened-pins";
@@ -2262,8 +2269,145 @@ async function boot() {
   }
   loadShadow();
   loadUploads();
+  await initDualViewerAndPhase1();
   if (!renderer.getContext()) $("globe-fallback").hidden = false;
   frame();
+}
+
+let dualViewerState = null;
+
+function selectedPhase1Layers() {
+  const boxes = document.querySelectorAll("[data-p1-layer]");
+  const ids = [];
+  boxes.forEach((box) => {
+    if (!box.disabled && box.checked) ids.push(box.dataset.p1Layer);
+  });
+  return ids;
+}
+
+function renderDualViewerState() {
+  if (!dualViewerState) return;
+  const selectEl = $("viewer-engine");
+  const statusEl = $("viewer-engine-status");
+  if (selectEl && selectEl.value !== dualViewerState.mode) {
+    selectEl.value = dualViewerState.mode;
+  }
+  if (statusEl) {
+    const spec = dualViewerState.config && dualViewerState.config.spec;
+    const label = spec ? spec.label : dualViewerState.engine;
+    const source = dualViewerState.overridden
+      ? "user override (saved locally)"
+      : `device default (${dualViewerState.deviceDefault === "maplibre" ? "mobile/touch" : "desktop/PC"})`;
+    statusEl.textContent = `Active: ${label} · ${source} · keyless (zero Cesium ion token) · T=${dualViewerState.epoch}`;
+  }
+  const stage = $("stage");
+  if (stage) {
+    stage.dataset.viewerEngine = dualViewerState.engine;
+    stage.dataset.viewerMode = dualViewerState.mode;
+    stage.dataset.viewerKeyless = "true";
+  }
+  const evalData = dualViewerState.evaluation;
+  if (!evalData) return;
+  for (const row of evalData.layers || []) {
+    const badge = document.querySelector(`[data-badge-for="${row.id}"]`);
+    if (badge) {
+      badge.dataset.tag = row.epistemic;
+      badge.textContent = row.epistemic === "ABSENT" ? "ABSENT · Π-EMPTY" : row.epistemic;
+    }
+  }
+  const gapList = $("phase1-gaps");
+  const gapNote = $("phase1-gap-note");
+  if (gapList) {
+    gapList.innerHTML = "";
+    for (const g of evalData.gaps || []) {
+      const li = document.createElement("li");
+      li.textContent = `${g.layer}: ${g.pi} — ${g.reason}`;
+      gapList.appendChild(li);
+    }
+  }
+  if (gapNote) {
+    const n = (evalData.gaps || []).length;
+    gapNote.textContent = n
+      ? `${n} empty/held layer gap(s) at T=${dualViewerState.epoch} (Π-EMPTY, never infilled).`
+      : `All toggled Phase 1 layers active at T=${dualViewerState.epoch} (no infill).`;
+  }
+}
+
+function refreshPhase1State(nextEpoch) {
+  if (!dualViewerState) return;
+  const epoch = nextEpoch != null ? String(nextEpoch) : dualViewerState.epoch;
+  dualViewerState = createViewerState({
+    preference: dualViewerState.mode,
+    epoch,
+    activeLayers: selectedPhase1Layers(),
+    catalogLayers: dualViewerState.catalogLayers,
+    env: readBrowserEnv(),
+  });
+  renderDualViewerState();
+}
+
+async function initDualViewerAndPhase1() {
+  let catalogLayers = [];
+  try {
+    const res = await fetch("/v1/layers/catalog");
+    const data = await res.json();
+    if (data && Array.isArray(data.layers)) catalogLayers = data.layers;
+  } catch (_err) {
+    catalogLayers = [];
+  }
+  const pref = loadViewerPreference();
+  const epochInput = $("phase1-epoch");
+  const initialEpoch = (epochInput && epochInput.value.trim()) || String(eraYear);
+  dualViewerState = createViewerState({
+    preference: pref,
+    epoch: initialEpoch,
+    activeLayers: selectedPhase1Layers(),
+    catalogLayers,
+    env: readBrowserEnv(),
+  });
+  renderDualViewerState();
+
+  const selectEl = $("viewer-engine");
+  if (selectEl) {
+    selectEl.addEventListener("change", () => {
+      dualViewerState = switchViewerEngine(
+        dualViewerState,
+        selectEl.value,
+        readBrowserEnv(),
+        window.localStorage,
+      );
+      renderDualViewerState();
+    });
+  }
+  const resetBtn = $("viewer-engine-reset");
+  if (resetBtn) {
+    resetBtn.addEventListener("click", () => {
+      clearViewerPreference(window.localStorage);
+      dualViewerState = switchViewerEngine(
+        dualViewerState,
+        "auto",
+        readBrowserEnv(),
+        window.localStorage,
+      );
+      renderDualViewerState();
+    });
+  }
+  if (epochInput) {
+    epochInput.addEventListener("change", () => {
+      const val = epochInput.value.trim();
+      if (val) refreshPhase1State(val);
+    });
+  }
+  const eraSlider = $("era");
+  if (eraSlider) {
+    eraSlider.addEventListener("input", () => {
+      if (epochInput) epochInput.value = String(eraSlider.value);
+      refreshPhase1State(String(eraSlider.value));
+    });
+  }
+  document.querySelectorAll("[data-p1-layer]").forEach((box) => {
+    box.addEventListener("change", () => refreshPhase1State());
+  });
 }
 
 boot();
