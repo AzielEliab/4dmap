@@ -165,7 +165,16 @@
     #era { width: 100%; border-radius: 999px; }
     #era-note, #layer-note, .chip { color: var(--muted); font-size: 0.8rem; }
     .chip { margin: 0.35rem 0; }
-    #ocean, #geo-features, #anomaly, #subsurface { border: 1px solid var(--line); border-radius: 12px; margin: 0.6rem 0; padding: 0.35rem 0.6rem 0.5rem; }
+    #ocean, #geo-features, #anomaly, #subsurface, #phase1-layers { border: 1px solid var(--line); border-radius: 12px; margin: 0.6rem 0; padding: 0.35rem 0.6rem 0.5rem; }
+    #phase1-layers legend { padding: 0 0.3rem; font-size: 0.86rem; }
+    .epistemic-badge { display: inline-block; margin-left: 0.35rem; border: 1px solid var(--line); border-radius: 999px; padding: 0.02rem 0.42rem; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.02em; }
+    .epistemic-badge[data-tag="OBSERVED"] { border-color: #3f7a5a; }
+    .epistemic-badge[data-tag="RECONSTRUCTED"] { border-color: #3b6ea5; }
+    .epistemic-badge[data-tag="MODELED"] { border-color: #9e6b24; }
+    .epistemic-badge[data-tag="ABSENT"] { border-color: #8c4a4a; opacity: 0.85; }
+    #phase1-gaps { margin: 0.35rem 0 0; padding-left: 1rem; font-size: 0.78rem; color: var(--muted); }
+    #viewer-options { margin: 0.6rem 0; }
+    #viewer-options label { display: block; font-size: 0.84rem; margin: 0.35rem 0; }
     #ocean legend, #geo-features legend, #anomaly legend, #subsurface legend { padding: 0 0.3rem; font-size: 0.86rem; }
     #geo-features .type-filters, #subsurface .type-filters {
       display: grid;
@@ -410,6 +419,31 @@
       </div>
       <p id="chip-sub" class="chip" hidden></p>
     </fieldset>
+    <fieldset id="phase1-layers" data-contract="4DM-LAYER-CONTRACT-1.0">
+      <legend>Phase 1 data layers (4DM-LAYER-CONTRACT-1.0)</legend>
+      <label class="span2">Deep-time epoch T (ISO year, e.g. -9999 for 10,000 BCE)
+        <input id="phase1-epoch" type="text" value="1914" placeholder="-9999 to 2026" autocomplete="off">
+      </label>
+      <label class="layer"><input id="p1-natural-earth" data-p1-layer="base.natural_earth" type="checkbox" checked> <span>Natural Earth base <span class="epistemic-badge" data-badge-for="base.natural_earth" data-tag="OBSERVED">OBSERVED</span></span></label>
+      <label class="layer"><input id="p1-gebco" data-p1-layer="relief.gebco_2026" type="checkbox"> <span>GEBCO depth &amp; height (15&Prime;) <span class="epistemic-badge" data-badge-for="relief.gebco_2026" data-tag="OBSERVED">OBSERVED</span></span></label>
+      <label class="layer"><input id="p1-ersst5" data-p1-layer="ocean.sst.ersst5" type="checkbox"> <span>NOAA ERSST v5 SST (1854+) <span class="epistemic-badge" data-badge-for="ocean.sst.ersst5" data-tag="RECONSTRUCTED">RECONSTRUCTED</span></span></label>
+      <label class="layer"><input id="p1-hyde33" data-p1-layer="population.hyde33" type="checkbox" checked> <span>HYDE 3.3 population (10,000 BCE+) <span class="epistemic-badge" data-badge-for="population.hyde33" data-tag="MODELED">MODELED</span></span></label>
+      <label class="layer"><input id="p1-flights" data-p1-layer="paths.flights" type="checkbox" disabled> <span>Flight tracks (held — OpenSky bars redistribution) <span class="epistemic-badge" data-badge-for="paths.flights" data-tag="ABSENT">ABSENT · Π-EMPTY</span></span></label>
+      <p id="phase1-gap-note" class="chip">Empty eras stay Π-EMPTY and are never infilled.</p>
+      <ul id="phase1-gaps"></ul>
+    </fieldset>
+    <details id="viewer-options">
+      <summary>Globe engine (internal option)</summary>
+      <label for="viewer-engine">Renderer preference
+        <select id="viewer-engine" aria-label="Globe engine preference">
+          <option value="auto" selected>Auto (Phone: MapLibre · PC: CesiumJS)</option>
+          <option value="maplibre">MapLibre GL JS + deck.gl</option>
+          <option value="cesium">CesiumJS (keyless)</option>
+        </select>
+      </label>
+      <p id="viewer-engine-status" class="chip">Keyless dual-viewer ready (no Cesium ion token).</p>
+      <button type="button" class="ghost" id="viewer-engine-reset">Use device default</button>
+    </details>
     <label class="layer"><input id="layer-shadow" type="checkbox"> Softwares · Shadow</label>
     <section id="shadow" data-endpoint="/v1/shadow_links">
       <h3>Softwares · Shadow</h3>
