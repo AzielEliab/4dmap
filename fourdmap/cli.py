@@ -17,6 +17,25 @@ from .ops import dispatch
 from .scope import AUTHOR, DEFAULT_PORT, LIMITATION, LOOPBACK, PRODUCT, __version__
 
 
+def port_number(value: str) -> int:
+    """argparse type for --port: a whole number from 0 to 65535 (0 = OS-picked free port).
+
+    Rejects out-of-range values up front with a usage error (exit 2) instead of
+    letting the bind fail later with OverflowError.
+    """
+    try:
+        port = int(value)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(
+            f"port must be a whole number from 0 to 65535 (got {value!r})"
+        ) from None
+    if not 0 <= port <= 65535:
+        raise argparse.ArgumentTypeError(
+            f"port must be a whole number from 0 to 65535 (got {port})"
+        )
+    return port
+
+
 class CliUsage(Exception):
     """A person can fix this without a traceback."""
 
@@ -319,7 +338,7 @@ def _build_parser() -> MapParser:
         help=f"Open the local workbench at http://{LOOPBACK}:{DEFAULT_PORT}/",
     )
     p_ui.add_argument("--host", default=LOOPBACK, help="Loopback address (127.0.0.1)")
-    p_ui.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"Port (default {DEFAULT_PORT})")
+    p_ui.add_argument("--port", type=port_number, default=DEFAULT_PORT, help=f"Port (default {DEFAULT_PORT})")
     sub.add_parser("server", help=argparse.SUPPRESS)
     p_shadow = sub.add_parser(
         "shadow",
