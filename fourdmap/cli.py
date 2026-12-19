@@ -627,9 +627,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_doctor(as_json=as_json)
 
     if args.command in ("ui", "server"):
-        from .server import serve
+        from .server import cli_port_choice, port_in_use, serve
 
-        serve(host=getattr(args, "host", LOOPBACK), port=getattr(args, "port", DEFAULT_PORT))
+        host = getattr(args, "host", LOOPBACK)
+        port, fallback = cli_port_choice(
+            getattr(args, "port", DEFAULT_PORT), DEFAULT_PORT, argv=argv
+        )
+        try:
+            serve(host=host, port=port, fallback=fallback)
+        except OSError as exc:
+            if not port_in_use(exc):
+                raise
+            print(
+                f"Could not listen on {host}:{port}: address already in use "
+                "(by 4DMap or another local app). Try: fourdmap ui --port <other port>",
+                file=sys.stderr,
+            )
+            return 1
         return 0
 
     if args.command == "shadow":
