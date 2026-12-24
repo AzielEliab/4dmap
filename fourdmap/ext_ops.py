@@ -32,6 +32,7 @@ WRITE_OPS = frozenset(
     {
         "history_source_stage",
         "history_admit",
+        "history_rights_approve",
         "history_refuse",
         "history_retract",
         "history_correct",
@@ -115,6 +116,8 @@ def dispatch_ext(op: str, payload: dict[str, Any] | None = None) -> dict[str, An
         return eng.stage(payload)
     if op == "history_admit":
         return eng.admit(payload)
+    if op == "history_rights_approve":
+        return eng.approve_rights(payload)
     if op == "history_refuse":
         return eng.refuse(payload)
     if op == "history_event_list":
@@ -160,8 +163,12 @@ def dispatch_ext(op: str, payload: dict[str, Any] | None = None) -> dict[str, An
     if op == "cross_lattice_verify":
         if payload.get("points") or payload.get("chain"):
             return {"ok": True, "op": "cross_lattice_verify", **verify_cross_chain(list(payload.get("points") or payload.get("chain")))}
-        point = payload.get("point") or payload
-        return {"ok": True, "op": "cross_lattice_verify", **verify_cross_point(point)}
+        if payload.get("point"):
+            return {"ok": True, "op": "cross_lattice_verify", **verify_cross_point(payload["point"])}
+        if payload.get("h") and payload.get("schema") == "4dm.cross_lattice.v1":
+            return {"ok": True, "op": "cross_lattice_verify", **verify_cross_point(payload)}
+        stored = eng.store.cross_points()
+        return {"ok": True, "op": "cross_lattice_verify", **verify_cross_chain(stored)}
     if op == "cross_lattice_export":
         points = list(payload.get("points") or eng.store.cross_points())
         fmt = str(payload.get("format") or "json")
@@ -169,8 +176,10 @@ def dispatch_ext(op: str, payload: dict[str, Any] | None = None) -> dict[str, An
         return {"ok": True, "op": "cross_lattice_export", "bundle": bundle, "format": fmt}
     if op == "cross_lattice_import":
         points = import_bundle(payload.get("bundle") or payload)
+        stored = eng.store.cross_points()
+        verify_cross_chain(points, stored=stored or None)
         if not _hosted():
-            existing = {p["h"] for p in eng.store.cross_points()}
+            existing = {p["h"] for p in stored}
             for point in points:
                 if point["h"] not in existing:
                     eng.store.append_cross(point)

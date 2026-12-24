@@ -25,4 +25,4 @@ Golden fixture (standalone receipt genesis):
 - other hashes: null
 - `h`: `eef40e17e4effd2dcc10e73f0b5c0d48367ce71d5df841079cec1414aa27d3bc`
 
-Export/import: JSON or JSONL. FragGate sync helper defaults to dry-run. Remote writes require `authorized=true`, `confirm=true`, and `dry_run=false`.
+Export/import: JSON or JSONL. Full-chain verify requires genesis `prev_cross`, contiguous `prev_cross` linkage, unique hashes, and monotonic `source_seq`. FragGate opt-in sync is preview-only by default. Remote writes require `authorized=true`, `confirm=true`, and `dry_run=false`.

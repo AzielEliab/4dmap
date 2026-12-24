@@ -52,6 +52,10 @@ class HistoryStore:
                 CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, status TEXT NOT NULL, body TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS cross_points (h TEXT PRIMARY KEY, prev_cross TEXT NOT NULL, body TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS checkpoints (id TEXT PRIMARY KEY, body TEXT NOT NULL);
+                CREATE TRIGGER IF NOT EXISTS receipts_no_update BEFORE UPDATE ON receipts BEGIN SELECT RAISE(ABORT, 'receipts are append-only'); END;
+                CREATE TRIGGER IF NOT EXISTS receipts_no_delete BEFORE DELETE ON receipts BEGIN SELECT RAISE(ABORT, 'receipts are append-only'); END;
+                CREATE TRIGGER IF NOT EXISTS cross_points_no_update BEFORE UPDATE ON cross_points BEGIN SELECT RAISE(ABORT, 'cross_points are append-only'); END;
+                CREATE TRIGGER IF NOT EXISTS cross_points_no_delete BEFORE DELETE ON cross_points BEGIN SELECT RAISE(ABORT, 'cross_points are append-only'); END;
                 """
             )
         self.conn.commit()
@@ -88,11 +92,9 @@ class HistoryStore:
                 receipt["prev"],
                 receipt["recorded_at"],
                 receipt["payload_hash"],
-                jcs_dumps({k: receipt[k] for k in receipt if k != "payload"}) + "",
+                json.dumps(receipt, ensure_ascii=False),
             ),
         )
-        # Store payload beside the receipt body as JSON text in body field already hashed separately.
-        self.conn.execute("UPDATE receipts SET body=? WHERE h=?", (json.dumps(receipt, ensure_ascii=False), receipt["h"]))
         self.conn.commit()
 
     def receipts(self, rail: str | None = None) -> list[dict[str, Any]]:
@@ -122,11 +124,22 @@ class HistoryStore:
             return str(n + 1)
         return str(max(int(r["seq"]) for r in self.receipts(rail)) + 1)
 
-    def put_candidate(self, cid: str, state: str, body: dict[str, Any]) -> None:
-        self.conn.execute(
-            "INSERT OR REPLACE INTO candidates(id, state, body) VALUES (?,?,?)",
-            (cid, state, json.dumps(body, ensure_ascii=False)),
-        )
+    def put_candidate(self, cid: str, state: str, body: dict[str, Any], *, create: bool = False) -> None:
+        existing = self.conn.execute("SELECT state FROM candidates WHERE id=?", (cid,)).fetchone()
+        if existing and create:
+            raise CardError("CANDIDATE_EXISTS", f"candidate {cid} already exists; re-stage cannot overwrite")
+        if existing and existing["state"] == "admitted" and state != "admitted":
+            raise CardError("CANDIDATE_LOCKED", "admitted candidate cannot be overwritten")
+        if existing:
+            self.conn.execute(
+                "UPDATE candidates SET state=?, body=? WHERE id=?",
+                (state, json.dumps(body, ensure_ascii=False), cid),
+            )
+        else:
+            self.conn.execute(
+                "INSERT INTO candidates(id, state, body) VALUES (?,?,?)",
+                (cid, state, json.dumps(body, ensure_ascii=False)),
+            )
         self.conn.commit()
 
     def get_candidate(self, cid: str) -> dict[str, Any]:
@@ -148,11 +161,20 @@ class HistoryStore:
         return out
 
     def put_observation(self, oid: str, plane: str, lineage: str | None, body: dict[str, Any]) -> None:
+        existing = self.conn.execute("SELECT id FROM observations WHERE id=?", (oid,)).fetchone()
+        if existing:
+            raise CardError("OBS_EXISTS", f"observation {oid} already exists; overwrite refused")
         self.conn.execute(
-            "INSERT OR REPLACE INTO observations(id, plane, lineage_group, body) VALUES (?,?,?,?)",
+            "INSERT INTO observations(id, plane, lineage_group, body) VALUES (?,?,?,?)",
             (oid, plane, lineage, json.dumps(body, ensure_ascii=False)),
         )
         self.conn.commit()
+
+    def observation_by_id(self, oid: str) -> dict[str, Any] | None:
+        row = self.conn.execute("SELECT body FROM observations WHERE id=?", (oid,)).fetchone()
+        if not row:
+            return None
+        return json.loads(row["body"])
 
     def observations(self, plane: str | None = None) -> list[dict[str, Any]]:
         if plane:

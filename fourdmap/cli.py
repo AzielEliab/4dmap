@@ -684,7 +684,7 @@ def _run_extension(args: argparse.Namespace, as_json: bool) -> int:
                 }
                 result = dispatch("history_source_stage", payload)
             elif cmd == "admit":
-                result = dispatch("history_admit", {"candidate_id": args.id, "selector": args.selector, "rights_status": "approved"})
+                result = dispatch("history_admit", {"candidate_id": args.id, "selector": args.selector})
             elif cmd == "refuse":
                 result = dispatch("history_refuse", {"candidate_id": args.id})
             elif cmd == "verify":

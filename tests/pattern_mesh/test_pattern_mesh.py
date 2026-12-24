@@ -84,7 +84,7 @@ def test_p10_retracted_denominator_history_preserved() -> None:
         "history_source_stage",
         {"text": "denom", "selector": "d", "rights_status": "approved", "source_class": "instrument"},
     )
-    admitted = dispatch("history_admit", {"candidate_id": staged["candidate_id"], "selector": "d", "rights_status": "approved"})
+    admitted = dispatch("history_admit", {"candidate_id": staged["candidate_id"], "selector": "d"})
     dispatch("history_retract", {"target_hash": admitted["h"]})
     verified = dispatch("history_verify", {})
     assert admitted["h"] in verified["rails"]["evidence"]["hashes"]

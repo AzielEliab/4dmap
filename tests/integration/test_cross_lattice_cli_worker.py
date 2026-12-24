@@ -28,12 +28,12 @@ def test_cross_lattice_append_verify_export_import() -> None:
     assert g["h"] == GOLDEN_CROSS_H
     card = make_card(id="c1", t="2026-09-10T00:00:00Z", src="synthetic", note="n")
     before = card["h"]
-    p1 = cite_legacy_card(card, recorded_at="2026-12-23T00:00:00Z", seq="1")
+    p1 = cite_legacy_card(card, recorded_at="2026-12-23T00:00:00Z", seq="2", prev_cross=g["h"])
     p2 = cite_runtime(
         runtime_primary="a" * 64,
         runtime_secondary="b" * 64,
         recorded_at="2026-12-23T00:00:01Z",
-        seq="2",
+        seq="3",
         prev_cross=p1["h"],
     )
     chain = verify_cross_chain([g, p1, p2])

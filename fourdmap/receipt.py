@@ -14,6 +14,7 @@ from typing import Any
 
 from .card import CardError, scan_identity, scan_intent
 from .jcs import jcs_bytes, parse_strict
+from .rfc3339 import validate_recorded_at
 from .scope import GENESIS_PREV
 
 RECEIPT_SCHEMA = "4dm.receipt.v1"
@@ -83,9 +84,7 @@ def receipt_core(fields: dict[str, Any]) -> dict[str, Any]:
     if not seq.isdigit() or seq.startswith("0") and seq != "0":
         if not (seq.isdigit() and int(seq) >= 1):
             raise CardError("RECEIPT_REFUSE", "seq must be a string integer >= 1")
-    recorded = str(fields.get("recorded_at") or "")
-    if not recorded.endswith("Z") or "T" not in recorded:
-        raise CardError("RECEIPT_REFUSE", "recorded_at must be canonical RFC3339 UTC ending in Z")
+    recorded = validate_recorded_at(fields.get("recorded_at"), code="RECEIPT_REFUSE")
     core = {
         "actor_ref": str(fields.get("actor_ref") or ""),
         "id": str(fields.get("id") or ""),
@@ -164,6 +163,8 @@ def verify_receipt(receipt: dict[str, Any], payload: Any | None = None) -> dict[
         raise CardError("HASH_FAIL", "fail-closed: payload hash mismatch")
     expected = receipt_digest(receipt)
     got = str(receipt.get("h") or "")
+    if not got:
+        raise CardError("HASH_FAIL", "fail-closed: receipt hash missing")
     if got != expected:
         raise CardError("HASH_FAIL", "fail-closed: receipt hash mismatch")
     return {"ok": True, "h": expected, "payload_hash": expected_payload, "rail": receipt.get("rail")}

@@ -117,13 +117,20 @@ class HistoryEngine:
             "id": cid,
             "manifest": manifest,
             "decision": decision,
-            "time_spec": parse_timespec(payload.get("time_spec") or ({"literal": payload.get("literal")} if payload.get("literal") else None)),
+            "time_spec": parse_timespec(
+                payload.get("time_spec")
+                or (
+                    {"literal": payload.get("literal")}
+                    if isinstance(payload.get("literal"), str) and str(payload.get("literal")).isdigit()
+                    else None
+                )
+            ),
             "geo_spec": parse_geo(payload.get("geo_spec") or payload.get("geo")),
             "literal": payload.get("literal") or payload.get("text"),
             "layer_ids": payload.get("layer_ids") or [],
             "epistemic": "OBSERVED" if decision["admit_a"] else ("MODELED" if manifest["source_class"] == "modeled" else "ABSENT"),
         }
-        self.store.put_candidate(cid, decision["state"], candidate)
+        self.store.put_candidate(cid, decision["state"], candidate, create=True)
         receipt = self._append(
             rail="evidence",
             kind="SOURCE",
@@ -143,14 +150,48 @@ class HistoryEngine:
             "h": receipt["h"],
         }
 
+    def approve_rights(self, payload: dict[str, Any]) -> dict[str, Any]:
+        cid = str(payload.get("candidate_id") or payload.get("id") or "")
+        cand = self.store.get_candidate(cid)
+        if cand.get("state") == "refused":
+            raise CardError("ADMIT_REFUSE", "refused candidate cannot receive rights approval")
+        if cand.get("state") == "admitted":
+            raise CardError("ADMIT_REFUSE", "admitted candidate rights stay frozen")
+        manifest = dict(cand["manifest"])
+        manifest["rights_status"] = "approved"
+        decision = admission_decision({**manifest, "selector": manifest.get("selector") or payload.get("selector")})
+        rec = self._append(
+            rail="control",
+            kind="RIGHTS_APPROVE",
+            payload={"candidate_id": cid, "rights_status": "approved", "reviewer": payload.get("reviewer") or "reviewer"},
+            actor_ref=str(payload.get("reviewer") or "reviewer"),
+        )
+        self.store.put_candidate(cid, decision["state"] if decision["state"] != "admitted" else "pending", {**cand, "manifest": manifest, "decision": decision})
+        return {"ok": True, "op": "history_rights_approve", "candidate_id": cid, "rights_status": "approved", "receipt": rec, "h": rec["h"]}
+
     def admit(self, payload: dict[str, Any]) -> dict[str, Any]:
         cid = str(payload.get("candidate_id") or payload.get("id") or "")
         cand = self.store.get_candidate(cid)
-        manifest = cand["manifest"]
-        if payload.get("selector"):
+        if cand.get("state") == "refused":
+            raise CardError("ADMIT_REFUSE", "refused candidate cannot be admitted")
+        if cand.get("state") == "admitted" and cand.get("obs_id"):
+            existing = self.store.observation_by_id(str(cand["obs_id"]))
+            return {
+                "ok": True,
+                "op": "history_admit",
+                "obs_id": cand["obs_id"],
+                "plane": "A",
+                "observation": existing,
+                "idempotent": True,
+                "h": None,
+            }
+        if payload.get("rights_status") and payload.get("rights_status") != cand["manifest"].get("rights_status"):
+            raise CardError("RIGHTS_REFUSE", "admit cannot overwrite rights_status; use history_rights_approve")
+        manifest = dict(cand["manifest"])
+        if payload.get("selector") and not manifest.get("selector"):
             manifest["selector"] = payload["selector"]
-        if payload.get("rights_status"):
-            manifest["rights_status"] = payload["rights_status"]
+        elif payload.get("selector") and payload.get("selector") != manifest.get("selector"):
+            raise CardError("ADMIT_REFUSE", "admit cannot rewrite the staged selector")
         decision = admission_decision(manifest)
         if not decision["admit_a"]:
             rec = self._append(
@@ -159,7 +200,7 @@ class HistoryEngine:
                 payload={"candidate_id": cid, "reasons": decision["reasons"], "state": decision["state"]},
                 actor_ref=str(payload.get("reviewer") or payload.get("actor_ref") or "reviewer"),
             )
-            self.store.put_candidate(cid, decision["state"], {**cand, "decision": decision})
+            self.store.put_candidate(cid, decision["state"], {**cand, "manifest": manifest, "decision": decision})
             return {
                 "ok": False,
                 "op": "history_admit",
@@ -186,7 +227,7 @@ class HistoryEngine:
             "coverage_status": "admitted",
         }
         self.store.put_observation(obs_id, "A", observation.get("lineage_group"), observation)
-        self.store.put_candidate(cid, "admitted", {**cand, "decision": decision, "obs_id": obs_id})
+        self.store.put_candidate(cid, "admitted", {**cand, "manifest": manifest, "decision": decision, "obs_id": obs_id})
         rec = self._append(
             rail="evidence",
             kind="OBSERVATION",
@@ -194,7 +235,7 @@ class HistoryEngine:
             actor_ref=str(payload.get("reviewer") or "reviewer"),
             recorded_at=payload.get("recorded_at"),
         )
-        return {"ok": True, "op": "history_admit", "obs_id": obs_id, "plane": "A", "observation": observation, "receipt": rec, "h": rec["h"]}
+        return {"ok": True, "op": "history_admit", "obs_id": obs_id, "plane": "A", "observation": observation, "receipt": rec, "h": rec["h"], "idempotent": False}
 
     def refuse(self, payload: dict[str, Any]) -> dict[str, Any]:
         cid = str(payload.get("candidate_id") or payload.get("id") or "")
@@ -271,25 +312,62 @@ class HistoryEngine:
         if isinstance(replacement, dict):
             staged = self.stage(replacement)
             if replacement.get("admit"):
-                admitted = self.admit({"candidate_id": staged["candidate_id"], "selector": replacement.get("selector"), "rights_status": replacement.get("rights_status")})
+                admitted = self.admit({"candidate_id": staged["candidate_id"], "selector": replacement.get("selector")})
         return {"ok": True, "op": "history_correct", "retract": retracted, "replacement": admitted}
+
+    def _verify_rail(self, rail: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
+        hashes: list[str] = []
+        by_hash: dict[str, dict[str, Any]] = {}
+        seqs: list[int] = []
+        children: dict[str, list[str]] = {}
+        for rec in rows:
+            verify_receipt(rec)
+            h = str(rec["h"])
+            if h in by_hash:
+                raise CardError("CHAIN_FAIL", f"duplicate receipt hash on rail {rail}")
+            by_hash[h] = rec
+            hashes.append(h)
+            try:
+                seqs.append(int(str(rec.get("seq"))))
+            except (TypeError, ValueError) as exc:
+                raise CardError("CHAIN_FAIL", f"non-integer seq on rail {rail}") from exc
+            children.setdefault(str(rec.get("prev") or ""), []).append(h)
+        if rows:
+            if sorted(seqs) != list(range(1, len(rows) + 1)):
+                raise CardError("CHAIN_FAIL", f"rail {rail} seq is not contiguous from genesis")
+            genesis = [rec for rec in rows if rec.get("prev") == GENESIS_PREV]
+            if not genesis:
+                raise CardError("CHAIN_FAIL", f"rail {rail} missing genesis prev")
+            for rec in rows:
+                prev = str(rec.get("prev") or "")
+                if prev != GENESIS_PREV and prev not in by_hash:
+                    raise CardError("CHAIN_FAIL", f"rail {rail} broken prev link")
+            reachable: set[str] = set()
+            stack = [rec["h"] for rec in genesis]
+            while stack:
+                node = stack.pop()
+                if node in reachable:
+                    continue
+                reachable.add(node)
+                stack.extend(children.get(node, []))
+            if reachable != set(by_hash):
+                raise CardError("CHAIN_FAIL", f"rail {rail} has unreachable or truncated receipts")
+        forks = []
+        for prev, kids in children.items():
+            if len(kids) > 1:
+                forks.append({"rail": rail, "prev": prev, "child_hashes": kids, "kept": True, "winner": None})
+        prevs = {str(rec.get("prev") or "") for rec in rows}
+        tips = [rec["h"] for rec in rows if rec["h"] not in prevs]
+        return {"n": len(rows), "tips": tips, "hashes": hashes, "forks": forks}
 
     def verify(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         payload = payload or {}
         rails = {}
         forks = []
         for rail in ("evidence", "derivation", "control", "legacy"):
-            rows = self.store.receipts(rail)
-            hashes = []
-            children: dict[str, list[str]] = {}
-            for rec in rows:
-                verify_receipt(rec)
-                hashes.append(rec["h"])
-                children.setdefault(rec["prev"], []).append(rec["h"])
-            for prev, kids in children.items():
-                if len(kids) > 1:
-                    forks.append({"rail": rail, "prev": prev, "child_hashes": kids, "kept": True, "winner": None})
-            rails[rail] = {"n": len(rows), "tips": self.store.tips(rail), "hashes": hashes}
+            checked = self._verify_rail(rail, self.store.receipts(rail))
+            forks.extend(checked.pop("forks"))
+            rails[rail] = checked
         return {"ok": True, "op": "history_verify", "rails": rails, "forks": forks, "rewrite": False}
 
     def checkpoint(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -300,13 +378,14 @@ class HistoryEngine:
             "software": __version__,
             "registry": "4DM-LAYER-CONTRACT-2.0",
             "rail_tips": {rail: info["tips"] for rail, info in verified["rails"].items()},
+            "rail_counts": {rail: info["n"] for rail, info in verified["rails"].items()},
             "branches": verified["forks"],
             "object_manifest_root": payload.get("object_manifest_root"),
             "recorded_at": payload.get("recorded_at") or utc_now(),
         }
         cid = payload.get("id") or _id("ckpt")
         manifest["id"] = cid
-        signed = sign_manifest(manifest, payload.get("key"))
+        signed = sign_manifest(manifest)
         self.store.put_checkpoint(cid, signed)
         rec = self._append(rail="control", kind="CHECKPOINT", payload={"checkpoint_id": cid, "key_id": signed["key_id"]})
         return {"ok": True, "op": "mesh_checkpoint", "checkpoint": signed, "id": cid, "receipt": rec, "h": rec["h"]}
@@ -315,7 +394,22 @@ class HistoryEngine:
         ckpt = payload.get("checkpoint")
         if ckpt is None and payload.get("id"):
             ckpt = self.store.get_checkpoint(str(payload["id"]))
-        return {"ok": True, "op": "mesh_verify", **verify_manifest(ckpt, payload.get("key"), payload.get("expected_tip"))}
+        verified = self.verify()
+        current_tips = {rail: info["tips"] for rail, info in verified["rails"].items()}
+        current_counts = {rail: info["n"] for rail, info in verified["rails"].items()}
+        checked = verify_manifest(
+            ckpt,
+            None,
+            payload.get("expected_tip"),
+            current_tips=current_tips,
+            current_counts=current_counts,
+        )
+        stored_hashes = {rec["h"] for rec in self.store.receipts()}
+        for tips in (ckpt.get("rail_tips") or {}).values():
+            for tip in tips or []:
+                if tip not in stored_hashes:
+                    raise CardError("CHECKPOINT_FAIL", "checkpoint tip is missing from stored rails")
+        return {"ok": True, "op": "mesh_verify", **checked}
 
     def bridge_legacy(self, card: dict[str, Any], recorded_at: str | None = None) -> dict[str, Any]:
         verify_card(card)
@@ -353,14 +447,23 @@ class HistoryEngine:
         }
 
     def import_bundle(self, bundle: dict[str, Any]) -> dict[str, Any]:
-        imported = 0
-        for rec in bundle.get("receipts") or []:
+        incoming = list(bundle.get("receipts") or [])
+        existing = {rec["h"]: rec for rec in self.store.receipts()}
+        combined = dict(existing)
+        for rec in incoming:
             verify_receipt(rec)
-            try:
-                self.store.receipt_by_hash(rec["h"])
-            except CardError:
+            combined[rec["h"]] = rec
+        by_rail: dict[str, list[dict[str, Any]]] = {rail: [] for rail in ("evidence", "derivation", "control", "legacy")}
+        for rec in combined.values():
+            by_rail.setdefault(str(rec.get("rail")), []).append(rec)
+        for rail, rows in by_rail.items():
+            self._verify_rail(rail, rows)
+        imported = 0
+        for rec in incoming:
+            if rec["h"] not in existing:
                 self.store.append_receipt(rec)
                 imported += 1
+        self.verify()
         return {"ok": True, "op": "mesh_import", "imported": imported}
 
     def scripture_attestation(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -375,7 +478,7 @@ class HistoryEngine:
                 "geo": {"kind": "unplaced", "place_words": payload.get("place_words"), "reason": "event place unresolved"},
             }
         )
-        admitted = self.admit({"candidate_id": staged["candidate_id"], "selector": payload.get("selector") or "verse", "rights_status": "approved"})
+        admitted = self.admit({"candidate_id": staged["candidate_id"], "selector": payload.get("selector") or "verse"})
         return {
             "ok": True,
             "attestation": admitted,

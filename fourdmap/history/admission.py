@@ -5,6 +5,7 @@ Author: Aziel Eliab only.
 
 from __future__ import annotations
 
+import ipaddress
 from typing import Any
 from urllib.parse import urlparse
 
@@ -28,15 +29,47 @@ SOURCE_CLASSES = (
 PRIVATE_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1", "169.254.169.254"}
 
 
+def _normalize_host(host: str) -> str:
+    text = host.strip().lower().rstrip(".")
+    if text.startswith("[") and text.endswith("]"):
+        text = text[1:-1]
+    return text
+
+
+def _blocked_ip(host: str) -> bool:
+    candidate = host
+    if candidate.startswith("::ffff:"):
+        candidate = candidate.split("::ffff:", 1)[1]
+    try:
+        if candidate.isdigit():
+            ip = ipaddress.ip_address(int(candidate))
+        elif candidate.startswith("0x"):
+            ip = ipaddress.ip_address(int(candidate, 16))
+        else:
+            ip = ipaddress.ip_address(candidate)
+    except ValueError:
+        return False
+    return bool(
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
 def refuse_ssrf(uri: str | None) -> None:
     if not uri:
         return
     parsed = urlparse(uri)
-    host = (parsed.hostname or "").lower()
+    host = _normalize_host(parsed.hostname or "")
     if parsed.scheme in {"file", "ftp", "gopher"}:
         raise CardError("SSRF_REFUSE", "source URI scheme is not allowed")
-    if host in PRIVATE_HOSTS or host.endswith(".internal") or host.endswith(".local"):
+    if host in PRIVATE_HOSTS or host.endswith(".internal") or host.endswith(".local") or host == "localhost":
         raise CardError("SSRF_REFUSE", "source URI resolves to a blocked host")
+    if _blocked_ip(host):
+        raise CardError("SSRF_REFUSE", "source URI is a private address")
     if host.startswith("10.") or host.startswith("192.168.") or host.startswith("127."):
         raise CardError("SSRF_REFUSE", "source URI is a private address")
     if host.startswith("172."):

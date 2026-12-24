@@ -239,6 +239,7 @@ LIVE_OPS = (
     "news_open",
     "history_source_stage",
     "history_admit",
+    "history_rights_approve",
     "history_refuse",
     "history_event_list",
     "history_retract",

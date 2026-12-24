@@ -194,7 +194,7 @@ def ha04_witness(payload: dict[str, Any]) -> dict[str, Any]:
     return _finding(
         "HA-04",
         "COMPATIBLE",
-        plane="A",
+        plane="B",
         diplomatic_b=filled,
         fabricated=fabricated,
         variants=variants,
@@ -334,7 +334,7 @@ def ha09_earth(payload: dict[str, Any]) -> dict[str, Any]:
     if action == "pressure":
         pa = Decimal(str(payload.get("pa") or payload.get("value")))
         hpa = pa / Decimal(100)
-        return _finding("HA-09", "COMPATIBLE", plane="A", original_pa=str(pa), hpa=str(hpa), original_retained=True)
+        return _finding("HA-09", "COMPATIBLE", plane="B", original_pa=str(pa), hpa=str(hpa), original_retained=True)
     if action == "pressure_types":
         return _finding(
             "HA-09",

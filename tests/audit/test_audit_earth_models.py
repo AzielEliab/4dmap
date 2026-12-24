@@ -36,6 +36,7 @@ def test_e05_pressure_pa_to_hpa() -> None:
     out = run_engine("HA-09", {"action": "pressure", "pa": "101325"})
     assert out["finding"]["hpa"] == "1013.25"
     assert out["finding"]["original_retained"] is True
+    assert out["finding"]["plane"] == "B"
 
 
 def test_e06_station_vs_sea_level() -> None:

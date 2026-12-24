@@ -44,9 +44,9 @@ def test_h06_replay_identical_acquisition_dedupes_blob() -> None:
 
 def test_h07_same_event_copies_keep_lineage() -> None:
     a = _stage(text="copy-a", lineage_group="event-1")
-    dispatch("history_admit", {"candidate_id": a["candidate_id"], "selector": "row-1", "rights_status": "approved"})
+    dispatch("history_admit", {"candidate_id": a["candidate_id"], "selector": "row-1"})
     b = _stage(text="copy-b", lineage_group="event-1")
-    dispatch("history_admit", {"candidate_id": b["candidate_id"], "selector": "row-1", "rights_status": "approved"})
+    dispatch("history_admit", {"candidate_id": b["candidate_id"], "selector": "row-1"})
     listed = dispatch("history_event_list", {})
     groups = {c.get("obs_id") for c in listed["cards"]}
     assert listed["n"] == 2
@@ -125,7 +125,7 @@ def test_h14_overlapping_boundary_claims_kept() -> None:
 
 def test_h15_retraction_preserves_history() -> None:
     staged = _stage(text="retract-me")
-    admitted = dispatch("history_admit", {"candidate_id": staged["candidate_id"], "selector": "row-1", "rights_status": "approved"})
+    admitted = dispatch("history_admit", {"candidate_id": staged["candidate_id"], "selector": "row-1"})
     retracted = dispatch("history_retract", {"target_hash": admitted["h"], "reason": "correction"})
     assert retracted["history_preserved"] is True
     verified = dispatch("history_verify", {})
@@ -135,11 +135,13 @@ def test_h15_retraction_preserves_history() -> None:
 
 
 def test_h16_checkpoint_wrong_key_fails() -> None:
-    ckpt = dispatch("mesh_checkpoint", {"key": "fixture-checkpoint-key"})
-    ok = dispatch("mesh_verify", {"checkpoint": ckpt["checkpoint"], "key": "fixture-checkpoint-key"})
+    ckpt = dispatch("mesh_checkpoint", {})
+    ok = dispatch("mesh_verify", {"checkpoint": ckpt["checkpoint"]})
     assert ok["ok"] is True
+    tampered = dict(ckpt["checkpoint"])
+    tampered["signature"] = "0" * 64
     with pytest.raises(CardError) as err:
-        dispatch("mesh_verify", {"checkpoint": ckpt["checkpoint"], "key": "wrong-key"})
+        dispatch("mesh_verify", {"checkpoint": tampered, "key": "wrong-key"})
     assert err.value.code == "CHECKPOINT_FAIL"
 
 

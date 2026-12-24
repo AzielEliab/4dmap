@@ -59,3 +59,27 @@ CREATE TABLE IF NOT EXISTS checkpoints (
   id TEXT PRIMARY KEY,
   body TEXT NOT NULL
 );
+
+CREATE TRIGGER IF NOT EXISTS receipts_no_update
+BEFORE UPDATE ON receipts
+BEGIN
+  SELECT RAISE(ABORT, 'receipts are append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS receipts_no_delete
+BEFORE DELETE ON receipts
+BEGIN
+  SELECT RAISE(ABORT, 'receipts are append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS cross_points_no_update
+BEFORE UPDATE ON cross_points
+BEGIN
+  SELECT RAISE(ABORT, 'cross_points are append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS cross_points_no_delete
+BEFORE DELETE ON cross_points
+BEGIN
+  SELECT RAISE(ABORT, 'cross_points are append-only');
+END;

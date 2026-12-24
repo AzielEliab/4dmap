@@ -35,6 +35,8 @@ def rate(count: Any, exposure: Any) -> dict[str, Any]:
     e = _dec(exposure)
     if c is None or e is None or e == 0:
         return {**EMPTY, "reason": "unknown or zero exposure"}
+    if e < 0 or (c is not None and c < 0):
+        raise CardError("MATH_REFUSE", "negative count or exposure is refused")
     value = c / e
     return {"ok": True, "value": str(value), "count": str(c), "exposure": str(e)}
 

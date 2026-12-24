@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 from .card import CardError, scan_identity, verify_card
 from .jcs import jcs_bytes, parse_strict
 from .receipt import verify_receipt
+from .rfc3339 import validate_recorded_at
 from .scope import GENESIS_PREV
 
 CROSS_SCHEMA = "4dm.cross_lattice.v1"
@@ -75,9 +76,7 @@ def cross_core(fields: dict[str, Any]) -> dict[str, Any]:
     seq = str(fields.get("source_seq") or "")
     if not seq.isdigit() or int(seq) < 1:
         raise CardError("CROSS_REFUSE", "source_seq must be a string integer >= 1")
-    recorded = str(fields.get("recorded_at") or "")
-    if not recorded.endswith("Z") or "T" not in recorded:
-        raise CardError("CROSS_REFUSE", "recorded_at must be canonical RFC3339 UTC ending in Z")
+    recorded = validate_recorded_at(fields.get("recorded_at"), code="CROSS_REFUSE")
     schema = str(fields.get("schema") or CROSS_SCHEMA)
     if schema != CROSS_SCHEMA:
         raise CardError("CROSS_REFUSE", "schema must be 4dm.cross_lattice.v1")
@@ -116,11 +115,19 @@ def make_cross_point(fields: dict[str, Any]) -> dict[str, Any]:
     return {**core, "h": digest}
 
 
+ALLOWED_POINT_KEYS = frozenset({*CORE_FIELDS, "h"})
+
+
 def verify_cross_point(point: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(point, dict):
         raise CardError("HASH_FAIL", "fail-closed: cross-lattice point is not an object")
+    extra = sorted(set(point) - ALLOWED_POINT_KEYS)
+    if extra:
+        raise CardError("CROSS_REFUSE", f"extra unhashed fields refused: {extra}")
     expected = cross_digest(point)
     got = str(point.get("h") or "")
+    if not got:
+        raise CardError("HASH_FAIL", "fail-closed: cross-lattice hash missing")
     if got != expected:
         raise CardError("HASH_FAIL", "fail-closed: cross-lattice hash mismatch")
     return {"ok": True, "h": expected, "schema": CROSS_SCHEMA}
@@ -158,29 +165,42 @@ def append_cross_point(
     return point
 
 
-def verify_cross_chain(points: list[dict[str, Any]]) -> dict[str, Any]:
+def verify_cross_chain(points: list[dict[str, Any]], *, stored: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    if stored:
+        verify_cross_chain(stored)
+        if len(points) < len(stored):
+            raise CardError("CROSS_REFUSE", "import would truncate or roll back the stored cross-lattice chain")
+        for i, prior in enumerate(stored):
+            if points[i].get("h") != prior.get("h"):
+                raise CardError("CROSS_REFUSE", "import is not an exact prefix match of the stored chain")
+    hashes: list[str] = []
+    seen: set[str] = set()
     prev = GENESIS_PREV
-    hashes = []
-    forks: dict[str, list[str]] = {}
-    children: dict[str, list[str]] = {}
-    for point in points:
+    last_seq = 0
+    for i, point in enumerate(points):
         checked = verify_cross_point(point)
-        hashes.append(checked["h"])
-        parent = str(point.get("prev_cross") or GENESIS_PREV)
-        children.setdefault(parent, []).append(checked["h"])
-        if parent != prev and parent != GENESIS_PREV:
-            # Forks are retained; a later sibling may cite an earlier tip.
-            pass
-        prev = checked["h"]
-    for parent, kids in children.items():
-        if len(kids) > 1:
-            forks[parent] = kids
+        h = checked["h"]
+        if h in seen:
+            raise CardError("CROSS_REFUSE", "duplicate cross-lattice hash")
+        seen.add(h)
+        parent = str(point.get("prev_cross") or "")
+        if i == 0:
+            if parent != GENESIS_PREV:
+                raise CardError("CROSS_REFUSE", "full chain must start at genesis prev_cross")
+        elif parent != prev:
+            raise CardError("CROSS_REFUSE", "prev_cross does not cite the previous point hash")
+        seq = int(str(point.get("source_seq") or "0"))
+        if seq <= last_seq:
+            raise CardError("CROSS_REFUSE", "source_seq must be strictly monotonic")
+        last_seq = seq
+        hashes.append(h)
+        prev = h
     return {
         "ok": True,
         "n": len(points),
         "hashes": hashes,
         "tip": hashes[-1] if hashes else GENESIS_PREV,
-        "forks": [{"prev": k, "child_hashes": v, "kept": True, "winner": None} for k, v in forks.items()],
+        "forks": [],
         "rewrite": False,
     }
 
@@ -218,6 +238,7 @@ def import_bundle(raw: Any) -> list[dict[str, Any]]:
                     continue
                 verify_cross_point(obj)
                 points.append(obj)
+            verify_cross_chain(points)
             return points
         raw = parse_strict(stripped)
     if isinstance(raw, list):
@@ -228,11 +249,8 @@ def import_bundle(raw: Any) -> list[dict[str, Any]]:
         points = [raw]
     else:
         raise CardError("IMPORT_REFUSE", "cross-lattice import expects JSON or JSONL points")
-    out = []
-    for point in points:
-        verify_cross_point(point)
-        out.append(point)
-    return out
+    verify_cross_chain(points)
+    return list(points)
 
 
 def cite_legacy_card(card: dict[str, Any], *, recorded_at: str, seq: str, prev_cross: str | None = None) -> dict[str, Any]:
@@ -333,7 +351,8 @@ def fraggate_sync_preview(
         "hashes": [p["h"] for p in points],
         "note": (
             "Remote writes are disabled by default. Pass authorized=true, confirm=true, "
-            "and dry_run=false to request a write. This helper never mutates legacy "
-            "4DM-CARD hashes or AZRT-DUAL-LATTICE-1.0 hashes."
+            "and dry_run=false to request a write. FragGate opt-in sync is preview-only "
+            "by default. This helper never mutates legacy 4DM-CARD hashes or "
+            "AZRT-DUAL-LATTICE-1.0 hashes."
         ),
     }

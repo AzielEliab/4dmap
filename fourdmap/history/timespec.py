@@ -8,12 +8,16 @@ Author: Aziel Eliab only.
 
 from __future__ import annotations
 
+import math
+import re
 from typing import Any
 
 from ..card import CardError
 
 BASES = ("civil", "lookback", "geological", "forecast")
 PRECISIONS = ("year", "month", "day", "time", "age", "unknown")
+_YEAR = re.compile(r"^-?\d+$")
+_MONTH_DAYS = (0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
 
 class TimeSpecError(CardError):
@@ -23,12 +27,35 @@ class TimeSpecError(CardError):
 def _year_int(raw: Any) -> int | None:
     if raw in (None, ""):
         return None
+    if isinstance(raw, bool) or isinstance(raw, float):
+        if isinstance(raw, float) and not math.isfinite(raw):
+            raise TimeSpecError("TIME_REFUSE", "year is not finite")
+        raise TimeSpecError("TIME_REFUSE", "year must be an integer")
     text = str(raw).strip()
     if text.upper().endswith("BCE") or text.upper().endswith("BC"):
-        digits = "".join(ch for ch in text if ch.isdigit() or ch == "-")
+        digits = text.upper().replace("BCE", "").replace("BC", "").strip()
+        if not _YEAR.fullmatch(digits):
+            raise TimeSpecError("TIME_REFUSE", "unparseable BCE year")
         year = int(digits)
-        return 1 - year  # 1 BCE -> astronomical 0 when convention declared separately
+        if year < 1:
+            raise TimeSpecError("TIME_REFUSE", "BCE year must be >= 1")
+        return 1 - year
+    if not _YEAR.fullmatch(text):
+        raise TimeSpecError("TIME_REFUSE", f"unparseable year {raw!r}")
     return int(text)
+
+
+def _month_day(bound: dict[str, Any]) -> tuple[int, int]:
+    try:
+        month = int(bound.get("month") if bound.get("month") not in (None, "") else 1)
+        day = int(bound.get("day") if bound.get("day") not in (None, "") else 1)
+    except (TypeError, ValueError) as exc:
+        raise TimeSpecError("TIME_REFUSE", "month/day must be integers") from exc
+    if month < 1 or month > 12:
+        raise TimeSpecError("TIME_REFUSE", "month must be in 1..12")
+    if day < 1 or day > _MONTH_DAYS[month]:
+        raise TimeSpecError("TIME_REFUSE", "day is out of range for month")
+    return month, day
 
 
 def parse_timespec(raw: dict[str, Any] | None) -> dict[str, Any]:
@@ -75,6 +102,8 @@ def parse_timespec(raw: dict[str, Any] | None) -> dict[str, Any]:
         end = {"year": str(int(year) + 1), "month": 1, "day": 1}
         precision = "year"
     if start is None and literal in (None, ""):
+        if literal not in (None, "") and not (isinstance(literal, str) and literal.isdigit()):
+            raise TimeSpecError("TIME_REFUSE", "unparseable literal date")
         return {
             "basis": basis,
             "calendar": raw.get("calendar"),
@@ -86,7 +115,7 @@ def parse_timespec(raw: dict[str, Any] | None) -> dict[str, Any]:
             "conversion_rule": raw.get("conversion_rule"),
             "unknown": True,
         }
-    return {
+    parsed = {
         "basis": basis,
         "calendar": raw.get("calendar") or "proleptic_gregorian",
         "literal": None if literal in (None, "") else str(literal),
@@ -98,6 +127,12 @@ def parse_timespec(raw: dict[str, Any] | None) -> dict[str, Any]:
         "unknown": False,
         "era_convention": raw.get("era_convention"),
     }
+    bounds = interval_of(parsed)
+    if bounds is None:
+        raise TimeSpecError("TIME_REFUSE", "known TimeSpec needs parseable start and end_exclusive")
+    if bounds[0] >= bounds[1]:
+        raise TimeSpecError("TIME_REFUSE", "start must be strictly before end_exclusive")
+    return parsed
 
 
 def _bound_tuple(bound: Any) -> tuple[int, int, int] | None:
@@ -107,16 +142,15 @@ def _bound_tuple(bound: Any) -> tuple[int, int, int] | None:
         year = _year_int(bound.get("year"))
         if year is None:
             return None
-        month = int(bound.get("month") or 1)
-        day = int(bound.get("day") or 1)
+        month, day = _month_day(bound)
         return (year, month, day)
     if isinstance(bound, str) and bound.isdigit():
         return (int(bound), 1, 1)
-    return None
+    raise TimeSpecError("TIME_REFUSE", "unparseable interval bound")
 
 
 def interval_of(spec: dict[str, Any]) -> tuple[tuple[int, int, int], tuple[int, int, int]] | None:
-    parsed = parse_timespec(spec) if "precision" not in spec or "basis" not in spec else spec
+    parsed = spec if "precision" in spec and "basis" in spec and "unknown" in spec else parse_timespec(spec)
     if parsed.get("unknown") or parsed.get("basis") == "lookback":
         return None
     start = _bound_tuple(parsed.get("start"))
@@ -131,7 +165,9 @@ def overlaps(a: dict[str, Any], b: dict[str, Any]) -> bool | None:
     ia, ib = interval_of(a), interval_of(b)
     if ia is None or ib is None:
         return None
-    if parse_timespec(a).get("basis") != parse_timespec(b).get("basis"):
+    pa = a if "basis" in a else parse_timespec(a)
+    pb = b if "basis" in b else parse_timespec(b)
+    if pa.get("basis") != pb.get("basis"):
         return None
     start = max(ia[0], ib[0])
     end = min(ia[1], ib[1])

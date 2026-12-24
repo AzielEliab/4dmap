@@ -45,8 +45,29 @@ def parse_strict(text: str | bytes) -> Any:
         raise CardError("JCS_REFUSE", "JSON parse failed") from exc
 
 
+def _utf16_key(text: str) -> bytes:
+    return text.encode("utf-16-be")
+
+
+def _reject_lone_surrogates(text: str, path: str) -> None:
+    i = 0
+    while i < len(text):
+        code = ord(text[i])
+        if 0xD800 <= code <= 0xDBFF:
+            if i + 1 >= len(text) or not (0xDC00 <= ord(text[i + 1]) <= 0xDFFF):
+                raise CardError("JCS_REFUSE", f"lone surrogate at {path}")
+            i += 2
+            continue
+        if 0xDC00 <= code <= 0xDFFF:
+            raise CardError("JCS_REFUSE", f"lone surrogate at {path}")
+        i += 1
+
+
 def _check_value(value: Any, path: str = "$") -> None:
-    if value is None or isinstance(value, (str, bool)):
+    if value is None or isinstance(value, bool):
+        return
+    if isinstance(value, str):
+        _reject_lone_surrogates(value, path)
         return
     if isinstance(value, int) and not isinstance(value, bool):
         if abs(value) > SAFE_INT_MAX:
@@ -65,6 +86,7 @@ def _check_value(value: Any, path: str = "$") -> None:
         for key, item in value.items():
             if not isinstance(key, str):
                 raise CardError("JCS_REFUSE", f"non-string key at {path}")
+            _reject_lone_surrogates(key, f"{path}.<key>")
             if key in seen:
                 raise CardError("JCS_REFUSE", f"duplicate JSON key {key!r}")
             seen.add(key)
@@ -77,7 +99,7 @@ def canonicalize(value: Any) -> Any:
     """Return a JCS-ready structure with sorted object keys."""
     _check_value(value)
     if isinstance(value, dict):
-        return {key: canonicalize(value[key]) for key in sorted(value)}
+        return {key: canonicalize(value[key]) for key in sorted(value, key=_utf16_key)}
     if isinstance(value, list):
         return [canonicalize(item) for item in value]
     return value

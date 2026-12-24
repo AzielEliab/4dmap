@@ -99,6 +99,7 @@ def test_audit_h10_missing_segment_not_filled() -> None:
     out = run_engine("HA-04", {"witness_a": "hello", "witness_b": "he__o", "lacuna_b": True})
     assert out["finding"]["fabricated"] is False
     assert out["finding"]["reconstructed_as_observed"] is False
+    assert out["finding"]["plane"] == "B"
     assert out["finding"]["diplomatic_b"] == "he__o"
 
 

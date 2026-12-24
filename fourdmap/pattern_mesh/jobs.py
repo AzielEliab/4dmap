@@ -14,7 +14,10 @@ from ..receipt import payload_hash
 from .dag import DependencyDAG
 from .mathops import count_distinct, pearson, rate
 from .meta import run_meta
-from .registry import layer_list, layer_status
+from .registry import META_PATTERNS, layer_list, layer_status
+
+KNOWN_OPS = frozenset({"count", "rate", "pearson"})
+KNOWN_META = frozenset(m["id"] for m in META_PATTERNS)
 
 _SPECS: dict[str, dict[str, Any]] = {}
 _RESULTS: dict[str, dict[str, Any]] = {}
@@ -67,9 +70,15 @@ def run(payload: dict[str, Any]) -> dict[str, Any]:
     elif op == "pearson":
         result = pearson(list(spec.get("x") or []), list(spec.get("y") or []))
     elif str(op).startswith("MP-"):
+        if str(op) not in KNOWN_META:
+            raise CardError("PATTERN_REFUSE", f"unknown meta-pattern {op}")
         result = run_meta(str(op), spec)
+        if result.get("result") == "EMPTY" and result.get("reason", "").startswith("unknown"):
+            raise CardError("PATTERN_REFUSE", f"unknown meta-pattern {op}")
+    elif op in KNOWN_OPS:
+        raise CardError("PATTERN_REFUSE", f"operation {op} was not dispatched")
     else:
-        result = {"ok": True, "result": spec.get("value")}
+        raise CardError("PATTERN_REFUSE", f"unknown pattern operation {op}")
     rec = {
         "result_id": key,
         "spec_hash": spec_key,

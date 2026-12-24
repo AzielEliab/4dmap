@@ -12,8 +12,25 @@ export class JcsError extends Error {
   }
 }
 
+function rejectLoneSurrogates(text, path) {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) throw new JcsError(`lone surrogate at ${path}`);
+      i += 1;
+      continue;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) throw new JcsError(`lone surrogate at ${path}`);
+  }
+}
+
 function checkValue(value, path = "$") {
-  if (value === null || typeof value === "string" || typeof value === "boolean") return;
+  if (value === null || typeof value === "boolean") return;
+  if (typeof value === "string") {
+    rejectLoneSurrogates(value, path);
+    return;
+  }
   if (typeof value === "number") {
     if (!Number.isFinite(value)) throw new JcsError(`non-finite number at ${path}`);
     if (!Number.isInteger(value)) throw new JcsError(`floating-point number at ${path} is refused; use a decimal string`);
@@ -25,7 +42,10 @@ function checkValue(value, path = "$") {
     return;
   }
   if (value && typeof value === "object") {
-    for (const key of Object.keys(value)) checkValue(value[key], `${path}.${key}`);
+    for (const key of Object.keys(value)) {
+      rejectLoneSurrogates(key, `${path}.<key>`);
+      checkValue(value[key], `${path}.${key}`);
+    }
     return;
   }
   throw new JcsError(`unsupported JSON type at ${path}`);
