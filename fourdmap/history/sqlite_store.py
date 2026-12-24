@@ -34,6 +34,7 @@ class HistoryStore:
         self.conn = sqlite3.connect(str(self.path))
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys=ON")
+        self.conn.execute("PRAGMA recursive_triggers=ON")
         self._migrate()
 
     def _migrate(self) -> None:
@@ -56,6 +57,8 @@ class HistoryStore:
                 CREATE TRIGGER IF NOT EXISTS receipts_no_delete BEFORE DELETE ON receipts BEGIN SELECT RAISE(ABORT, 'receipts are append-only'); END;
                 CREATE TRIGGER IF NOT EXISTS cross_points_no_update BEFORE UPDATE ON cross_points BEGIN SELECT RAISE(ABORT, 'cross_points are append-only'); END;
                 CREATE TRIGGER IF NOT EXISTS cross_points_no_delete BEFORE DELETE ON cross_points BEGIN SELECT RAISE(ABORT, 'cross_points are append-only'); END;
+                CREATE TRIGGER IF NOT EXISTS checkpoints_no_update BEFORE UPDATE ON checkpoints BEGIN SELECT RAISE(ABORT, 'checkpoints are append-only'); END;
+                CREATE TRIGGER IF NOT EXISTS checkpoints_no_delete BEFORE DELETE ON checkpoints BEGIN SELECT RAISE(ABORT, 'checkpoints are append-only'); END;
                 """
             )
         self.conn.commit()
@@ -125,11 +128,13 @@ class HistoryStore:
         return str(max(int(r["seq"]) for r in self.receipts(rail)) + 1)
 
     def put_candidate(self, cid: str, state: str, body: dict[str, Any], *, create: bool = False) -> None:
-        existing = self.conn.execute("SELECT state FROM candidates WHERE id=?", (cid,)).fetchone()
+        existing = self.conn.execute("SELECT state, body FROM candidates WHERE id=?", (cid,)).fetchone()
         if existing and create:
             raise CardError("CANDIDATE_EXISTS", f"candidate {cid} already exists; re-stage cannot overwrite")
-        if existing and existing["state"] == "admitted" and state != "admitted":
-            raise CardError("CANDIDATE_LOCKED", "admitted candidate cannot be overwritten")
+        if existing and existing["state"] == "admitted":
+            prior = json.loads(existing["body"])
+            if prior.get("obs_id") and state != "admitted":
+                raise CardError("CANDIDATE_LOCKED", "Plane A admitted candidate cannot be overwritten")
         if existing:
             self.conn.execute(
                 "UPDATE candidates SET state=?, body=? WHERE id=?",

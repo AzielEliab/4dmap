@@ -166,7 +166,8 @@ class HistoryEngine:
             payload={"candidate_id": cid, "rights_status": "approved", "reviewer": payload.get("reviewer") or "reviewer"},
             actor_ref=str(payload.get("reviewer") or "reviewer"),
         )
-        self.store.put_candidate(cid, decision["state"] if decision["state"] != "admitted" else "pending", {**cand, "manifest": manifest, "decision": decision})
+        next_state = decision["state"] if decision["state"] != "admitted" else "staged"
+        self.store.put_candidate(cid, next_state, {**cand, "manifest": manifest, "decision": decision})
         return {"ok": True, "op": "history_rights_approve", "candidate_id": cid, "rights_status": "approved", "receipt": rec, "h": rec["h"]}
 
     def admit(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -379,6 +380,8 @@ class HistoryEngine:
             "registry": "4DM-LAYER-CONTRACT-2.0",
             "rail_tips": {rail: info["tips"] for rail, info in verified["rails"].items()},
             "rail_counts": {rail: info["n"] for rail, info in verified["rails"].items()},
+            "cross_count": len(self.store.cross_points()),
+            "cross_tip": (self.store.cross_points()[-1]["h"] if self.store.cross_points() else GENESIS_PREV),
             "branches": verified["forks"],
             "object_manifest_root": payload.get("object_manifest_root"),
             "recorded_at": payload.get("recorded_at") or utc_now(),
@@ -409,6 +412,22 @@ class HistoryEngine:
             for tip in tips or []:
                 if tip not in stored_hashes:
                     raise CardError("CHECKPOINT_FAIL", "checkpoint tip is missing from stored rails")
+        points = self.store.cross_points()
+        if points:
+            from ..cross_lattice import verify_cross_chain
+
+            verify_cross_chain(points)
+        ckpt_cross_count = int(ckpt.get("cross_count") or 0)
+        if len(points) < ckpt_cross_count:
+            raise CardError("CHECKPOINT_FAIL", "checkpoint cross_points count shows truncation or deletion")
+        ckpt_cross_tip = ckpt.get("cross_tip")
+        stored_cross = {p["h"] for p in points}
+        if ckpt_cross_tip and ckpt_cross_tip != GENESIS_PREV and ckpt_cross_tip not in stored_cross:
+            raise CardError("CHECKPOINT_FAIL", "checkpoint cross_points tip is missing")
+        if len(points) == ckpt_cross_count:
+            current_tip = points[-1]["h"] if points else GENESIS_PREV
+            if ckpt_cross_tip and ckpt_cross_tip != current_tip:
+                raise CardError("CHECKPOINT_FAIL", "checkpoint cross_points tip does not match stored chain")
         return {"ok": True, "op": "mesh_verify", **checked}
 
     def bridge_legacy(self, card: dict[str, Any], recorded_at: str | None = None) -> dict[str, Any]:

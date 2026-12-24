@@ -1,6 +1,7 @@
 -- Additive History Lock projections. Legacy lattice.json is untouched.
 PRAGMA journal_mode=WAL;
 PRAGMA foreign_keys=ON;
+PRAGMA recursive_triggers=ON;
 
 CREATE TABLE IF NOT EXISTS objects (
   bytes_hash TEXT PRIMARY KEY,
@@ -82,4 +83,16 @@ CREATE TRIGGER IF NOT EXISTS cross_points_no_delete
 BEFORE DELETE ON cross_points
 BEGIN
   SELECT RAISE(ABORT, 'cross_points are append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS checkpoints_no_update
+BEFORE UPDATE ON checkpoints
+BEGIN
+  SELECT RAISE(ABORT, 'checkpoints are append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS checkpoints_no_delete
+BEFORE DELETE ON checkpoints
+BEGIN
+  SELECT RAISE(ABORT, 'checkpoints are append-only');
 END;

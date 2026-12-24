@@ -134,3 +134,48 @@ def test_p3_cross_lattice_verify_no_args_uses_store() -> None:
     out = dispatch("cross_lattice_verify", {})
     assert out["ok"] is True
     assert out["n"] == 0
+
+
+def test_p2_r2_1_refuse_staged_rights_approved_then_admit_fails() -> None:
+    staged = dispatch(
+        "history_source_stage",
+        {"text": "eligible", "selector": "s", "rights_status": "approved", "source_class": "first_hand"},
+    )
+    assert staged["state"] == "staged"
+    refused = dispatch("history_refuse", {"candidate_id": staged["candidate_id"]})
+    assert refused["ok"] is True
+    with pytest.raises(CardError) as err:
+        dispatch("history_admit", {"candidate_id": staged["candidate_id"]})
+    assert err.value.code == "ADMIT_REFUSE"
+
+
+def test_p3_checkpoint_cross_points_and_triggers(tmp_path, monkeypatch) -> None:
+    from fourdmap.cross_lattice import golden_cross_point
+
+    point = golden_cross_point()
+    dispatch("cross_lattice_import", {"points": [point]})
+    ckpt = dispatch("mesh_checkpoint", {})
+    assert ckpt["checkpoint"]["cross_count"] == 1
+    assert ckpt["checkpoint"]["cross_tip"] == point["h"]
+    ok = dispatch("mesh_verify", {"checkpoint": ckpt["checkpoint"]})
+    assert ok["ok"] is True
+    db = tmp_path / "ckpt.sqlite"
+    # Current isolated DB is FOURDMAP_HISTORY_DB from conftest.
+    import os
+    import sqlite3
+
+    conn = sqlite3.connect(os.environ["FOURDMAP_HISTORY_DB"])
+    with pytest.raises(sqlite3.DatabaseError):
+        conn.execute("DELETE FROM checkpoints")
+        conn.commit()
+    with pytest.raises(sqlite3.DatabaseError):
+        conn.execute("UPDATE checkpoints SET body='{}'")
+        conn.commit()
+    conn.close()
+    _ = db
+
+
+def test_p3_octal_ssrf_blocked() -> None:
+    with pytest.raises(CardError) as err:
+        refuse_ssrf("http://0177.0.0.1/x")
+    assert err.value.code == "SSRF_REFUSE"

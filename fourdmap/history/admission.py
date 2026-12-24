@@ -36,12 +36,39 @@ def _normalize_host(host: str) -> str:
     return text
 
 
+def _parse_ipv4_loose(host: str):
+    parts = host.split(".")
+    if len(parts) != 4:
+        return None
+    nums = []
+    for part in parts:
+        if not part:
+            return None
+        try:
+            if part.startswith("0x"):
+                nums.append(int(part, 16))
+            elif part.startswith("0") and part != "0" and part.isdigit():
+                nums.append(int(part, 8))
+            elif part.isdigit():
+                nums.append(int(part, 10))
+            else:
+                return None
+        except ValueError:
+            return None
+    if any(n < 0 or n > 255 for n in nums):
+        return None
+    return ipaddress.IPv4Address(bytes(nums))
+
+
 def _blocked_ip(host: str) -> bool:
     candidate = host
     if candidate.startswith("::ffff:"):
         candidate = candidate.split("::ffff:", 1)[1]
     try:
-        if candidate.isdigit():
+        loose = _parse_ipv4_loose(candidate)
+        if loose is not None:
+            ip = loose
+        elif candidate.isdigit():
             ip = ipaddress.ip_address(int(candidate))
         elif candidate.startswith("0x"):
             ip = ipaddress.ip_address(int(candidate, 16))
@@ -104,7 +131,8 @@ def admission_decision(manifest: dict[str, Any]) -> dict[str, Any]:
         reasons.append("directness_not_demonstrated")
     admit_a = plane_requested == "A" and not reasons
     if admit_a:
-        state = "admitted"
+        # Eligible for Plane A, but not admitted until admit writes an observation.
+        state = "staged"
         plane = "A"
     elif reasons and ("missing_hash" in reasons or "missing_selector" in reasons or "rights_not_approved" in reasons):
         state = "quarantine"
