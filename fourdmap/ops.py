@@ -649,6 +649,12 @@ def _news(op: str, payload: dict[str, Any], store: MapStore) -> dict[str, Any]:
     return result
 
 
+def _azconsequence(op: str, payload: dict[str, Any], store: MapStore) -> dict[str, Any]:
+    from .azconsequence import run_azconsequence
+
+    return run_azconsequence(op, payload, store.as_list())
+
+
 OPS = {
     "pin": pin,
     "span": span,
@@ -684,6 +690,12 @@ OPS = {
     "news_ingest": lambda payload, store: _news("news_ingest", payload, store),
     "news_pin": lambda payload, store: _news("news_pin", payload, store),
     "news_open": lambda payload, store: _news("news_open", payload, store),
+    "azconsequence_status": lambda payload, store: _azconsequence("azconsequence_status", payload, store),
+    "azconsequence_ingest": lambda payload, store: _azconsequence("azconsequence_ingest", payload, store),
+    "azconsequence_verify": lambda payload, store: _azconsequence("azconsequence_verify", payload, store),
+    "azconsequence_export": lambda payload, store: _azconsequence("azconsequence_export", payload, store),
+    "azconsequence_import": lambda payload, store: _azconsequence("azconsequence_import", payload, store),
+    "azconsequence_cross": lambda payload, store: _azconsequence("azconsequence_cross", payload, store),
 }
 
 
@@ -705,6 +717,10 @@ def dispatch(op: str, payload: dict[str, Any] | None = None, cards: list[dict[st
         from .example import EXAMPLE_CARDS
 
         return {"ok": True, "synthetic": True, "cards": EXAMPLE_CARDS, "limitation": LIMITATION}
+    from .ext_ops import EXT_OPS, dispatch_ext
+
+    if resolved in EXT_OPS:
+        return dispatch_ext(resolved, payload)
     fn = OPS.get(resolved)
     if fn is None:
         raise CardError("UNKNOWN_OP", f"unknown op {op}")

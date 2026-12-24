@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — History Lock, Pattern Mesh, HA-01..HA-13, cross-lattice, and AZConsequence
+
+Author: Aziel Eliab. Softwares bucket: Plain. Draft only. No production merge or deploy.
+
+- Gate Zero: JCS SHA-256 `4DM-RECEIPT-V1` with golden vector `8046c30595941e10c93f398273e6b82876a5106629e30215caaa3c3117d7befb`.
+- Four append-only rails, planes A/B/C, TimeSpec half-open intervals, SQLite persistence, CLI `4dmap history` and `4dmap mesh`.
+- 128 layers / 16 domains / 16 meta-patterns. Unknown layers stay ABSENT or HELD.
+- Historical Audit HA-01..HA-10, ChronoAtlas HA-11, Lost Trace HA-12, DepthTrace HA-13 on synthetic fixtures.
+- Additive `4DM-CROSS-LATTICE-V1` golden vector `eef40e17e4effd2dcc10e73f0b5c0d48367ce71d5df841079cec1414aa27d3bc`. Legacy 4DM-CARD hashes and runtime dual-lattice hashes are cited, never rewritten.
+- Hosted `/v1` stays stateless. New writes default OFF unless authorized and confirmed.
+- Incoming `4dm.pattern_chain.azconsequence.v1` envelopes ingest on a separate append-only chain.
+- `link_kind` is `scenario_link_only`. `baseline_promotion` stays false. `personal` stays false. `public_info` stays true.
+- Hashes use RFC 8785 JCS with domain `4DM-PATTERN-AZCONSEQUENCE-V1`. Cross-lattice points use `4DM-CROSS-LATTICE-V1`.
+- Legacy 4DM-CARD bytes, ids, and hashes stay unchanged. No public write endpoint.
+- Import accepts only an exact prefix extension of the stored Plane C chain (`AZC-IMPORT-ROLLBACK` otherwise).
+- CLI and loopback chain writes use an exclusive file lock and atomic replace.
+- Incoming entries stay capped at 64 KiB. Stored chain files and import bundles use a separate larger limit.
+
 ## Unreleased — AZNews desk beside the inspection frame
 
 Author: Aziel Eliab. Spec: 4DM-WP-1.0. Softwares bucket: Plain.
