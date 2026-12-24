@@ -6,7 +6,7 @@
   "required": ["schema", "workspace_id", "mode", "camera", "style", "time", "requested_layers"],
   "properties": {
     "schema": {"const": "4dm.workspace.v2"},
-    "workspace_id": {"type": "string", "minLength": 1},
+    "workspace_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
     "mode": {"enum": ["standard", "research", "audit"]},
     "camera": {
       "type": "object",

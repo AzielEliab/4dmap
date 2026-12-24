@@ -76,21 +76,50 @@ def ui_catalog(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     }
 
 
+def _query_generation(value: Any) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise CardError("UI_GENERATION_INVALID", "generation must be an int")
+    return value
+
+
+def _query_year(value: Any) -> int | float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise CardError("UI_YEAR_INVALID", "year must be an int, float, or omitted")
+    return value
+
+
+def _query_layers(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+        raise CardError("UI_LAYERS_INVALID", "requested_layers must be a list of strings")
+    return value
+
+
 def ui_query(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     payload = payload or {}
+    year = _query_year(payload.get("year"))
+    layers = _query_layers(payload.get("requested_layers"))
     generation_info = None
     if payload.get("t") is not None or payload.get("interval") is not None:
         generation_info = _CLOCK.on_time_change(payload)
-        if payload.get("generation") and payload.get("snapshot_root"):
-            accepted = _CLOCK.accept_response(int(payload["generation"]), str(payload["snapshot_root"]), payload)
+        generation = _query_generation(payload.get("generation"))
+        if generation is not None and payload.get("snapshot_root"):
+            accepted = _CLOCK.accept_response(generation, str(payload["snapshot_root"]), payload)
             if not accepted["accepted"] and payload.get("late"):
                 return {"ok": False, "stale": True, "op": "ui.query", **accepted}
+    elif payload.get("generation") is not None:
+        _query_generation(payload.get("generation"))
     view = None
     if payload.get("view"):
-        view = resolve_view(str(payload["view"]), year=payload.get("year"), webgl=payload.get("webgl", True) is not False)
-    tree = build_tree(payload.get("requested_layers") or [], query=str(payload.get("q") or ""), year=payload.get("year"))
+        view = resolve_view(str(payload["view"]), year=None if year is None else int(year), webgl=payload.get("webgl", True) is not False)
+    tree = build_tree(layers, query=str(payload.get("q") or ""), year=None if year is None else int(year))
     # Never query all 128 layers indiscriminately.
-    visible = [lid for lid in (payload.get("requested_layers") or []) if lid]
+    visible = [lid for lid in layers if lid]
     return {
         "ok": True,
         "op": "ui.query",
@@ -118,10 +147,12 @@ def ui_load(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     payload = payload or {}
     if payload.get("workspace"):
         return {"ok": True, "op": "ui.load", "workspace": migrate_workspace(payload["workspace"]), "local_only": True}
-    workspace_id = str(payload.get("workspace_id") or "")
-    if not workspace_id:
+    workspace_id = payload.get("workspace_id")
+    if workspace_id in {None, ""}:
         return {"ok": True, "op": "ui.load", "workspace": default_workspace(mode=str(payload.get("mode") or "standard"))}
-    return load_workspace(workspace_id, hosted=_hosted())
+    from .workspace import validate_workspace_id
+
+    return load_workspace(validate_workspace_id(workspace_id), hosted=_hosted())
 
 
 def ui_export(payload: dict[str, Any] | None = None) -> dict[str, Any]:

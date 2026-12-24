@@ -32,6 +32,16 @@ from .uploads import list_uploads, log_upload
 from .workbench.catalog import UI_OPS, dispatch_ui, ui_catalog, ui_registry
 
 STATIC = Path(__file__).resolve().parent / "static"
+UI_POST_MAX_BYTES = 1 * 1024 * 1024
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; connect-src 'self'; worker-src 'self'; "
+        "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+    ),
+}
 _STATIC_TYPES = {
     ".js": "text/javascript; charset=utf-8",
     ".json": "application/json; charset=utf-8",
@@ -110,8 +120,40 @@ host: str = LOOPBACK, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
             self.send_header("Content-Type", content_type)
             self.send_header("Cache-Control", "private, no-store")
             self.send_header("Content-Length", str(len(body)))
+            for key, value in SECURITY_HEADERS.items():
+                self.send_header(key, value)
             self.end_headers()
             self.wfile.write(body)
+
+        def _bound_port(self) -> int:
+            return int(self.server.server_address[1])
+
+        def _ui_post_guard(self) -> tuple[int, dict] | None:
+            port = self._bound_port()
+            host = (self.headers.get("Host") or "").strip().lower()
+            allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+            if host not in allowed_hosts:
+                return 403, {"ok": False, "refused": True, "code": "UI_HOST_REFUSE", "message": "Host must be loopback for this server port"}
+            origin = self.headers.get("Origin")
+            if origin:
+                allowed_origins = {
+                    f"http://127.0.0.1:{port}",
+                    f"http://localhost:{port}",
+                    f"http://[::1]:{port}",
+                }
+                if origin.strip().rstrip("/") not in allowed_origins:
+                    return 403, {"ok": False, "refused": True, "code": "UI_ORIGIN_REFUSE", "message": "Origin must be loopback for this server port"}
+            ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            if ctype != "application/json":
+                return 415, {"ok": False, "refused": True, "code": "UI_CONTENT_TYPE", "message": "Content-Type must be application/json"}
+            raw_len = self.headers.get("Content-Length")
+            try:
+                length = int(raw_len or "0")
+            except ValueError:
+                return 400, {"ok": False, "refused": True, "code": "UI_LENGTH_INVALID", "message": "Content-Length must be an integer"}
+            if length > UI_POST_MAX_BYTES:
+                return 413, {"ok": False, "refused": True, "code": "UI_BODY_TOO_LARGE", "message": "UI POST body exceeds 1 MiB"}
+            return None
 
         def _json(self, status: int, result: dict) -> None:
             self._send(status, json.dumps(result, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
@@ -326,8 +368,19 @@ host: str = LOOPBACK, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
 
         def do_POST(self) -> None:  # noqa: N802
             path = urlparse(self.path).path
+            if path.startswith("/v1/ui"):
+                blocked = self._ui_post_guard()
+                if blocked:
+                    self._json(blocked[0], blocked[1])
+                    return
             length = int(self.headers.get("Content-Length") or "0")
+            if path.startswith("/v1/ui") and length > UI_POST_MAX_BYTES:
+                self._json(413, {"ok": False, "refused": True, "code": "UI_BODY_TOO_LARGE", "message": "UI POST body exceeds 1 MiB"})
+                return
             raw = self.rfile.read(length) if length else b"{}"
+            if path.startswith("/v1/ui") and len(raw) > UI_POST_MAX_BYTES:
+                self._json(413, {"ok": False, "refused": True, "code": "UI_BODY_TOO_LARGE", "message": "UI POST body exceeds 1 MiB"})
+                return
             op_guess = path[4:].strip("/") if path.startswith("/v1/") else ""
             try:
                 text = raw.decode("utf-8") or "{}"

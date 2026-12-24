@@ -118,16 +118,24 @@ function corsHeaders() {
   };
 }
 
+function securityHeaders() {
+  return {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+  };
+}
+
 function json(body, status = 200) {
   return new Response(JSON.stringify(body, null, 2), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders() },
+    headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders(), ...securityHeaders() },
   });
 }
 
 function html(body) {
   return new Response(body, {
-    headers: { "Content-Type": "text/html; charset=utf-8", ...corsHeaders() },
+    headers: { "Content-Type": "text/html; charset=utf-8", ...corsHeaders(), ...securityHeaders() },
   });
 }
 
@@ -352,6 +360,7 @@ export async function handleRuntimeApi(request, url) {
         "Cache-Control": "private, no-store",
         "X-KV-Increment": "false",
         ...corsHeaders(),
+        ...securityHeaders(),
       },
     });
   }
@@ -369,6 +378,7 @@ export async function handleRuntimeApi(request, url) {
         "Content-Type": "text/plain; charset=utf-8",
         "Cache-Control": "private, no-store",
         ...corsHeaders(),
+        ...securityHeaders(),
       },
     });
   }

@@ -317,6 +317,11 @@ function setMode(mode) {
     el.hidden = mode !== "audit";
   });
   if ($("workspace-mode")) $("workspace-mode").value = mode;
+  const saveBtn = $("save-investigation");
+  if (saveBtn) {
+    saveBtn.disabled = mode === "audit";
+    saveBtn.setAttribute("aria-disabled", mode === "audit" ? "true" : "false");
+  }
   if (mode === "audit") {
     document.body.classList.remove("inspector-closed");
     document.body.classList.add("inspector-open");
@@ -340,7 +345,7 @@ function openInspector(feature) {
   const lat = feature && feature.lat;
   const lon = feature && feature.lon;
   const coords = lat == null || lon == null ? "No coordinates in source. 0,0 is not invented." : `${lat}, ${lon}`;
-  box.innerHTML = "";
+  box.replaceChildren();
   const rows = [
     ["Feature", (feature && (feature.event || feature.name || feature.id)) || "Selected feature"],
     ["Source / date", (feature && (feature.src || feature.source || feature.date)) || "unspecified"],
@@ -361,7 +366,15 @@ function openInspector(feature) {
   const table = $("feature-table");
   if (table) {
     table.hidden = false;
-    table.querySelector("tbody").innerHTML = `<tr><td>${rows[0][1]}</td><td>${rows[3][1]}</td><td>${rows[4][1]}</td></tr>`;
+    const tbody = table.querySelector("tbody");
+    tbody.replaceChildren();
+    const tr = document.createElement("tr");
+    for (const value of [rows[0][1], rows[3][1], rows[4][1]]) {
+      const td = document.createElement("td");
+      td.textContent = String(value);
+      tr.append(td);
+    }
+    tbody.append(tr);
   }
 }
 
@@ -371,6 +384,10 @@ function closeInspector() {
 }
 
 function saveInvestigation() {
+  if (state.mode === "audit") {
+    if ($("save-status")) $("save-status").textContent = "Audit mode is read-only.";
+    return;
+  }
   const ws = workspaceObject();
   localStorage.setItem(STORE_KEY, JSON.stringify(ws));
   fetch("/v1/ui/save", {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import uuid
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -15,6 +16,10 @@ from ..pattern_mesh.registry import LAYER_BY_ID, META_PATTERNS
 from .layers import cartographic_ids, registry_ids
 from .spec import DEFAULT_CAMERA, REGISTRY_VERSION, WORKSPACE_SCHEMA
 from .views import VIEW_BY_ID
+
+WORKSPACE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+MAX_WORKSPACE_BYTES = 512 * 1024
+MAX_WORKSPACE_COUNT = 256
 
 PRESETS: dict[str, dict[str, Any]] = {
     "geopolitical": {
@@ -190,11 +195,21 @@ def migrate_workspace(payload: dict[str, Any]) -> dict[str, Any]:
     return validate_workspace(payload)
 
 
+def validate_workspace_id(value: Any) -> str:
+    text = "" if value is None else str(value)
+    if not WORKSPACE_ID_RE.fullmatch(text):
+        raise CardError("WORKSPACE_ID_INVALID", "workspace_id must match ^[A-Za-z0-9_-]{1,64}$")
+    return text
+
+
 def validate_workspace(payload: dict[str, Any]) -> dict[str, Any]:
     if payload.get("schema") != WORKSPACE_SCHEMA:
         raise CardError("WORKSPACE_SCHEMA", "workspace schema must be 4dm.workspace.v2")
     if payload.get("mode") not in MODE_CONTROLS:
         raise CardError("MODE_UNKNOWN", "workspace mode required")
+    validate_workspace_id(payload.get("workspace_id"))
+    if payload.get("mode") == "audit" and payload.get("read_only") is False:
+        raise CardError("WORKSPACE_READ_ONLY", "audit mode requires read_only true")
     camera = payload.get("camera") or {}
     center = camera.get("center")
     if not isinstance(center, (list, tuple)) or len(center) != 2:
@@ -202,15 +217,21 @@ def validate_workspace(payload: dict[str, Any]) -> dict[str, Any]:
     known = set(registry_ids()) | set(cartographic_ids())
     held = list(payload.get("held_ids") or [])
     requested = []
-    for lid in payload.get("requested_layers") or []:
+    raw_layers = payload.get("requested_layers") or []
+    if not isinstance(raw_layers, list) or any(not isinstance(lid, str) for lid in raw_layers):
+        raise CardError("UI_LAYERS_INVALID", "requested_layers must be a list of strings")
+    for lid in raw_layers:
         if lid in known:
             requested.append(lid)
         elif lid not in held:
             held.append(lid)
     out = deepcopy(payload)
+    out["workspace_id"] = validate_workspace_id(payload.get("workspace_id"))
     out["requested_layers"] = requested
     out["held_ids"] = held
     out["silent_deletion"] = False
+    if out.get("mode") == "audit":
+        out["read_only"] = True
     return out
 
 
@@ -221,22 +242,97 @@ def workspace_dir() -> Path:
     return Path.home() / ".4dmap" / "workspaces"
 
 
+def contained_workspace_path(workspace_id: str, *, create_folder: bool = False) -> Path:
+    wid = validate_workspace_id(workspace_id)
+    folder = workspace_dir()
+    if create_folder:
+        folder.mkdir(parents=True, exist_ok=True)
+    if folder.exists() and folder.is_symlink():
+        raise CardError("WORKSPACE_PATH_REFUSE", "symlink workspace folder refused")
+    folder_resolved = folder.resolve()
+    candidate = folder / f"{wid}.json"
+    if candidate.is_symlink():
+        raise CardError("WORKSPACE_PATH_REFUSE", "symlink workspace path refused")
+    resolved = candidate.resolve()
+    if resolved.parent != folder_resolved:
+        raise CardError("WORKSPACE_PATH_REFUSE", "workspace path escaped the workspace folder")
+    return candidate
+
+
+def _read_workspace_bytes(path: Path) -> bytes:
+    if path.is_symlink():
+        raise CardError("WORKSPACE_PATH_REFUSE", "symlink workspace path refused")
+    flags = os.O_RDONLY
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise CardError("WORKSPACE_PATH_REFUSE", f"workspace read refused: {exc.__class__.__name__}") from exc
+    try:
+        with os.fdopen(fd, "rb") as handle:
+            data = handle.read(MAX_WORKSPACE_BYTES + 1)
+    except Exception:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        raise
+    if len(data) > MAX_WORKSPACE_BYTES:
+        raise CardError("WORKSPACE_TOO_LARGE", "workspace file exceeds 512 KiB")
+    return data
+
+
+def _atomic_write_workspace(path: Path, data: bytes) -> None:
+    if path.exists() and path.is_symlink():
+        raise CardError("WORKSPACE_PATH_REFUSE", "symlink workspace path refused")
+    folder = path.parent
+    tmp = folder / f".{path.stem}.{uuid.uuid4().hex}.tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(tmp, flags, 0o600)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    try:
+        os.replace(tmp, path)
+    except Exception:
+        if tmp.exists() and not tmp.is_symlink():
+            tmp.unlink()
+        raise
+
+
+def _workspace_count(folder: Path) -> int:
+    if not folder.is_dir():
+        return 0
+    return sum(1 for path in folder.glob("*.json") if path.is_file() and not path.is_symlink())
+
+
 def save_workspace(payload: dict[str, Any], *, hosted: bool = False) -> dict[str, Any]:
     if hosted:
         raise CardError("REMOTE_WRITE_OFF", "hosted workspace save is disabled; local only")
     ws = migrate_workspace(payload)
-    folder = workspace_dir()
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{ws['workspace_id']}.json"
-    path.write_text(json.dumps(ws, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if ws.get("mode") == "audit" or ws.get("read_only") is True:
+        raise CardError("WORKSPACE_READ_ONLY", "audit/read-only workspaces cannot be saved")
+    blob = (json.dumps(ws, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    if len(blob) > MAX_WORKSPACE_BYTES:
+        raise CardError("WORKSPACE_TOO_LARGE", "serialized workspace exceeds 512 KiB")
+    path = contained_workspace_path(ws["workspace_id"], create_folder=True)
+    folder = path.parent
+    if not path.exists() and _workspace_count(folder) >= MAX_WORKSPACE_COUNT:
+        raise CardError("WORKSPACE_QUOTA", "workspace count quota of 256 reached")
+    _atomic_write_workspace(path, blob)
     return {"ok": True, "op": "ui.save", "workspace": ws, "path": str(path), "remote": False}
 
 
 def load_workspace(workspace_id: str, *, hosted: bool = False) -> dict[str, Any]:
-    path = workspace_dir() / f"{workspace_id}.json"
+    path = contained_workspace_path(workspace_id, create_folder=False)
     if not path.is_file():
         raise CardError("WORKSPACE_MISSING", f"workspace {workspace_id} not found")
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = json.loads(_read_workspace_bytes(path).decode("utf-8"))
     ws = migrate_workspace(payload)
     return {"ok": True, "op": "ui.load", "workspace": ws, "path": str(path), "hosted": hosted}
 
