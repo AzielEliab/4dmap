@@ -237,6 +237,12 @@ LIVE_OPS = (
     "news_ingest",
     "news_pin",
     "news_open",
+    "azconsequence_status",
+    "azconsequence_ingest",
+    "azconsequence_verify",
+    "azconsequence_export",
+    "azconsequence_import",
+    "azconsequence_cross",
 )
 
 OP_ALIASES = {

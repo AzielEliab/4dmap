@@ -161,6 +161,12 @@ _TITLES = {
     "area": "Estimated an area",
     "area_estimate": "Estimated an area",
     "demo": "Synthetic example",
+    "azconsequence-status": "AZConsequence pattern-chain status",
+    "azconsequence-ingest": "Ingested an AZConsequence scenario link",
+    "azconsequence-verify": "Verified the AZConsequence pattern chain",
+    "azconsequence-export": "Exported the AZConsequence pattern chain",
+    "azconsequence-import": "Imported the AZConsequence pattern chain",
+    "azconsequence-cross": "AZConsequence cross-lattice point",
 }
 
 
@@ -296,6 +302,7 @@ def _build_parser() -> MapParser:
             "  lattice-tip      List lattice tips\n"
             "  poison-refuse    Append a poison feature hash to the refuse set\n"
             "  neighbor-cite    Cite the Aziel Digital Library on a card\n"
+            "  azconsequence-ingest  Ingest a Plane C AZConsequence scenario link\n"
             "  area             Estimate a shaded area. Not an exact point\n"
             "  server           Same as ui\n"
             "\n"
@@ -333,6 +340,52 @@ def _build_parser() -> MapParser:
         parents=[json_flags],
         help="AZNews standalone and 4DMap join status. Does not fetch a feed",
     )
+    p_azc_status = sub.add_parser(
+        "azconsequence-status",
+        parents=[json_flags],
+        help=argparse.SUPPRESS,
+        description="Show the AZConsequence Plane C pattern-chain status.",
+    )
+    p_azc_status.add_argument("-o", "--output", help="Write the machine JSON to this file")
+    p_azc_in = sub.add_parser(
+        "azconsequence-ingest",
+        parents=[json_flags],
+        help=argparse.SUPPRESS,
+        description="Ingest a 4dm.pattern_chain.azconsequence.v1 envelope as a Plane C scenario link.",
+    )
+    p_azc_in.add_argument("--envelope", required=True, help="JSON file of one pattern-chain envelope")
+    p_azc_in.add_argument("-o", "--output", help="Write the machine JSON to this file")
+    p_azc_ver = sub.add_parser(
+        "azconsequence-verify",
+        parents=[json_flags],
+        help=argparse.SUPPRESS,
+        description="Verify the AZConsequence pattern chain.",
+    )
+    p_azc_ver.add_argument("--chain", default=None, help="Optional pattern-chain JSON file")
+    p_azc_ver.add_argument("-o", "--output", help="Write the machine JSON to this file")
+    p_azc_ex = sub.add_parser(
+        "azconsequence-export",
+        parents=[json_flags],
+        help=argparse.SUPPRESS,
+        description="Export the AZConsequence pattern chain as JSON.",
+    )
+    p_azc_ex.add_argument("-o", "--output", help="Write the machine JSON to this file")
+    p_azc_im = sub.add_parser(
+        "azconsequence-import",
+        parents=[json_flags],
+        help=argparse.SUPPRESS,
+        description="Import an AZConsequence pattern-chain JSON bundle.",
+    )
+    p_azc_im.add_argument("--bundle", required=True, help="Pattern-chain JSON file to import")
+    p_azc_im.add_argument("-o", "--output", help="Write the machine JSON to this file")
+    p_azc_cross = sub.add_parser(
+        "azconsequence-cross",
+        parents=[json_flags],
+        help=argparse.SUPPRESS,
+        description="Emit or verify a 4DM-CROSS-LATTICE-V1 bridge point.",
+    )
+    p_azc_cross.add_argument("--point", default=None, help="JSON file of a cross-lattice point to verify")
+    p_azc_cross.add_argument("-o", "--output", help="Write the machine JSON to this file")
     p_ui = sub.add_parser(
         "ui",
         help=f"Open the local workbench at http://{LOOPBACK}:{DEFAULT_PORT}/",
@@ -600,6 +653,55 @@ def _build_parser() -> MapParser:
     return parser
 
 
+def _azconsequence_cli(args: argparse.Namespace, as_json: bool) -> int:
+    from .azconsequence import (
+        load_chain_file,
+        parse_json,
+        reset_azconsequence_chain,
+        run_azconsequence,
+        save_chain_file,
+    )
+    from .chainfile import load_cards
+
+    command = str(args.command)
+    op = command.replace("-", "_")
+    try:
+        stored = load_chain_file()
+        reset_azconsequence_chain()
+        if stored:
+            run_azconsequence("azconsequence_import", {"entries": stored})
+        payload: dict = {}
+        if command == "azconsequence-ingest":
+            payload = {"envelope": parse_json(Path(args.envelope).read_text(encoding="utf-8"))}
+        elif command == "azconsequence-verify" and getattr(args, "chain", None):
+            data = parse_json(Path(args.chain).read_text(encoding="utf-8"))
+            payload = data if isinstance(data, dict) else {"entries": data}
+        elif command == "azconsequence-import":
+            payload = {"bundle": parse_json(Path(args.bundle).read_text(encoding="utf-8"))}
+        elif command == "azconsequence-cross" and getattr(args, "point", None):
+            payload = {"point": parse_json(Path(args.point).read_text(encoding="utf-8"))}
+        cards = load_cards()
+        result = run_azconsequence(op, payload, cards)
+        if command in {"azconsequence-ingest", "azconsequence-import"}:
+            exported = run_azconsequence("azconsequence_export", {})
+            written = save_chain_file(exported["entries"])
+            result["chain_file"] = str(written)
+        output = getattr(args, "output", None)
+        if output:
+            return _emit(result, output, True, command)
+        return _emit(result, None, as_json, command)
+    except FileNotFoundError as err:
+        missing = getattr(err, "filename", None) or "that path"
+        print(f'No file at "{missing}". Check the path and try again.', file=sys.stderr)
+        return 2
+    except CardError as err:
+        if as_json:
+            print(json.dumps(err.as_dict(), indent=2))
+        else:
+            print(_refuse_text(err), file=sys.stderr, end="")
+        return 2
+
+
 def _refuse_text(err: CardError) -> str:
     return f"{err.message}\nTry: 4dmap --help\n"
 
@@ -644,6 +746,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         from .doctor import run_doctor
 
         return run_doctor(as_json=as_json)
+
+    if str(args.command or "").startswith("azconsequence-"):
+        return _azconsequence_cli(args, as_json)
 
     if args.command in ("ui", "server"):
         from .server import cli_port_choice, port_in_use, serve

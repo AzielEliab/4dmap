@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — AZConsequence pattern-chain (Plane C scenario links)
+
+Author: Aziel Eliab. Spec: 4DM-WP-1.0. Softwares bucket: Plain.
+
+- Incoming `4dm.pattern_chain.azconsequence.v1` envelopes ingest on a separate append-only chain.
+- `link_kind` is `scenario_link_only`. `baseline_promotion` stays false. `personal` stays false. `public_info` stays true.
+- Hashes use RFC 8785 JCS with domain `4DM-PATTERN-AZCONSEQUENCE-V1`. Cross-lattice points use `4DM-CROSS-LATTICE-V1`.
+- Legacy 4DM-CARD bytes, ids, and hashes stay unchanged. No public write endpoint.
+
 ## Unreleased — AZNews desk beside the inspection frame
 
 Author: Aziel Eliab. Spec: 4DM-WP-1.0. Softwares bucket: Plain.
