@@ -265,6 +265,12 @@ LIVE_OPS = (
     "cross_lattice_sync",
     "audit_engine",
     "audit_run",
+    "azconsequence_status",
+    "azconsequence_ingest",
+    "azconsequence_verify",
+    "azconsequence_export",
+    "azconsequence_import",
+    "azconsequence_cross",
 )
 
 OP_ALIASES = {
