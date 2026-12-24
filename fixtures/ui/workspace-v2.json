@@ -1,0 +1,18 @@
+{
+  "schema": "4dm.workspace.v2",
+  "workspace_id": "fixture-workbench-2",
+  "mode": "research",
+  "camera": {"projection": "globe", "center": [10, 18], "scale": 4.6, "bearing": 0, "pitch": 0},
+  "style": {"base": "V01", "theme": "aziel_dark", "overrides": {}},
+  "time": {"basis": "civil", "interval": "1914", "root": "genesis", "precision": "year"},
+  "requested_layers": ["carto.land", "carto.borders"],
+  "layer_style": {},
+  "layer_order": ["carto.land", "carto.borders"],
+  "filters": {},
+  "comparison": null,
+  "selected_feature_ids": [],
+  "saved_case_refs": [],
+  "annotation_refs": [],
+  "registry_version": "4DM-LAYER-CONTRACT-2.0",
+  "created_at": "2026-12-24T00:00:00Z"
+}

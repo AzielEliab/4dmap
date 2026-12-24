@@ -29,6 +29,7 @@ from .pattern import pattern_matrix
 from .scope import AUTHOR, DEFAULT_PORT, LIVE_OPS, LOOPBACK, __version__
 from .shadowlinks import load_shadow_links
 from .uploads import list_uploads, log_upload
+from .workbench.catalog import UI_OPS, dispatch_ui, ui_catalog, ui_registry
 
 STATIC = Path(__file__).resolve().parent / "static"
 _STATIC_TYPES = {
@@ -295,6 +296,19 @@ host: str = LOOPBACK, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
                     result["message"] = f"{frame['note']} {result.get('message') or ''}".strip()
                 self._json(200, result)
                 return
+            if path in {"/v1/ui/registry", "/v1/ui_registry"}:
+                self._json(200, ui_registry())
+                return
+            if path in {"/v1/ui/catalog", "/v1/ui_catalog"}:
+                qs = parse_qs(parsed.query)
+                payload = {
+                    "q": (qs.get("q") or [""])[0],
+                    "theme": (qs.get("theme") or ["aziel_dark"])[0],
+                    "year": int((qs.get("year") or ["1914"])[0]) if str((qs.get("year") or ["1914"])[0]).lstrip("-").isdigit() else 1914,
+                    "offline": (qs.get("offline") or ["false"])[0].lower() == "true",
+                }
+                self._json(200, ui_catalog(payload))
+                return
             if path == "/v1/health":
                 payload = {
                     "ok": True,
@@ -324,6 +338,21 @@ host: str = LOOPBACK, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
                 return
             if path == "/v1/upload":
                 self._upload(body)
+                return
+            if path.startswith("/v1/ui"):
+                op = path[4:].strip("/").replace("/", ".")
+                if op in {"ui.registry", "ui_registry"}:
+                    self._json(200, ui_registry(body))
+                    return
+                if op in {"ui.catalog", "ui_catalog"}:
+                    self._json(200, ui_catalog(body))
+                    return
+                try:
+                    self._json(200, dispatch_ui(op, body.get("payload") or body))
+                except CardError as err:
+                    self._json(400, err.as_dict())
+                except Exception as err:  # noqa: BLE001 — fail closed, keep the workbench up
+                    self._json(400, {"ok": False, "refused": True, "code": "UI_QUERY_FAIL", "message": str(err)})
                 return
             if not path.startswith("/v1/"):
                 self._send(404, b'{"error":"not found"}', "application/json")

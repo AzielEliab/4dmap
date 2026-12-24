@@ -706,9 +706,12 @@ def dispatch(op: str, payload: dict[str, Any] | None = None, cards: list[dict[st
 
         return {"ok": True, "synthetic": True, "cards": EXAMPLE_CARDS, "limitation": LIMITATION}
     from .ext_ops import EXT_OPS, dispatch_ext
+    from .workbench.catalog import UI_OPS, dispatch_ui
 
     if resolved in EXT_OPS:
         return dispatch_ext(resolved, payload)
+    if resolved in UI_OPS or op in UI_OPS:
+        return dispatch_ui(op if op in UI_OPS else resolved, payload)
     fn = OPS.get(resolved)
     if fn is None:
         raise CardError("UNKNOWN_OP", f"unknown op {op}")

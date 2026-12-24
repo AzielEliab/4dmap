@@ -148,6 +148,9 @@ const AREA_MATERIAL = new THREE.ShaderMaterial({
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 function dark() {
+  const theme = document.body && document.body.dataset.theme;
+  if (theme === "aziel_light" || theme === "parchment") return false;
+  if (theme === "aziel_dark" || theme === "monochrome" || theme === "red_black" || theme === "oceanic") return true;
   return matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
@@ -2409,5 +2412,68 @@ async function initDualViewerAndPhase1() {
     box.addEventListener("change", () => refreshPhase1State());
   });
 }
+
+window.FourDMapGlobe = {
+  getCamera() {
+    return { projection: document.body.dataset.projection || "globe", center: [view.lon, view.lat], scale: view.dist, bearing: 0, pitch: 0, year: eraYear };
+  },
+  setCamera(next) {
+    if (!next) return this.getCamera();
+    if (typeof next.lon === "number") view.lon = next.lon;
+    if (typeof next.lat === "number") view.lat = next.lat;
+    if (Array.isArray(next.center)) {
+      view.lon = Number(next.center[0]);
+      view.lat = Number(next.center[1]);
+    }
+    if (typeof next.scale === "number") view.dist = Math.min(DIST_MAX, Math.max(DIST_MIN, next.scale));
+    userMoved = true;
+    spin = false;
+    applyView();
+    return this.getCamera();
+  },
+  zoom(direction) {
+    const delta = direction === "in" || direction === "+" ? -0.2 : 0.2;
+    view.dist = Math.min(DIST_MAX, Math.max(DIST_MIN, view.dist + delta));
+    userMoved = true;
+    spin = false;
+    applyView();
+    return this.getCamera();
+  },
+  reset() {
+    view.lon = 10;
+    view.lat = 18;
+    view.dist = 4.6;
+    userMoved = true;
+    spin = false;
+    applyView();
+    return this.getCamera();
+  },
+  setYear(year) {
+    const slider = $("era");
+    if (slider) {
+      slider.value = String(year);
+      slider.dispatchEvent(new Event("input"));
+    }
+    return eraYear;
+  },
+  setLayer(id, on) {
+    const box = $(id);
+    if (box && box.checked !== Boolean(on)) {
+      box.checked = Boolean(on);
+      box.dispatchEvent(new Event("change"));
+    }
+  },
+  webglAvailable() {
+    try {
+      return Boolean(renderer && renderer.getContext());
+    } catch (_err) {
+      return false;
+    }
+  },
+  repaint() {
+    paintEarth();
+    resize();
+  },
+};
 
 boot();

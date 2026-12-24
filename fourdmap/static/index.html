@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>4DMap</title>
+  <title>4DMap Workbench</title>
+  <link rel="stylesheet" href="/static/workbench.css">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%238eafbe'/%3E%3Ccircle cx='8' cy='8' r='2' fill='%23c9a227'/%3E%3C/svg%3E">
   <style>
     :root {
@@ -313,24 +314,71 @@
     }
   </style>
 </head>
-<body>
+<body class="workbench-2" data-theme="aziel_dark" data-projection="globe" data-mode="research">
   <header>
-    <p class="brand">4DMap<small>Local workbench · 0.3.0</small></p>
+    <p class="brand">4DMap<small>Workbench 2.0 · 0.3.0</small></p>
     <form id="search-form" role="search">
       <label for="search">Search event, person, time, or place</label>
       <input id="search" type="search" placeholder="Event, person, time, or place" autocomplete="off">
       <ul id="search-results"></ul>
     </form>
-    <button type="button" class="ghost" id="layers-toggle" aria-expanded="false" aria-controls="layers">Layers</button>
+    <label class="wb-btn">Map
+      <select id="map-mode" aria-label="Map mode">
+        <option value="V01">Globe</option>
+        <option value="V02">Flat 2D</option>
+        <option value="V03">Satellite</option>
+        <option value="V04">Red/Black</option>
+        <option value="V05">Topography</option>
+        <option value="V06">Bathymetry</option>
+        <option value="V07">Historical atlas</option>
+        <option value="V08">Subsurface</option>
+        <option value="V09">Atmospheric</option>
+        <option value="V10">Network</option>
+        <option value="V11">Pattern</option>
+        <option value="V12">Custom canvas</option>
+      </select>
+    </label>
+    <label class="wb-btn">Theme
+      <select id="theme-mode" aria-label="Theme">
+        <option value="aziel_dark">Dark</option>
+        <option value="aziel_light">Light</option>
+        <option value="monochrome">Monochrome</option>
+        <option value="red_black">Red/Black</option>
+        <option value="oceanic">Oceanic</option>
+        <option value="parchment">Historical parchment</option>
+      </select>
+    </label>
+    <label class="wb-btn">Workspace
+      <select id="workspace-mode" aria-label="Workspace mode">
+        <option value="standard">Standard</option>
+        <option value="research" selected>Research</option>
+        <option value="audit">Audit</option>
+      </select>
+    </label>
+    <button type="button" class="ghost" id="layers-toggle" aria-expanded="true" aria-controls="layers">Layers</button>
+    <button type="button" class="ghost" id="pin-toggle">Pin</button>
+    <button type="button" class="ghost" id="save-investigation">Save</button>
+    <button type="button" class="ghost" id="load-investigation">Load</button>
     <button type="button" class="ghost" id="board-toggle" aria-controls="board">Advanced</button>
     <p class="author">Aziel Eliab</p>
   </header>
   <p id="hint">Drag to turn. Scroll or pinch to zoom. Arrows rotate. Plus and minus zoom.</p>
   <div id="stage">
     <canvas id="globe" aria-label="Rotating globe"></canvas>
+    <canvas id="flat-map" aria-label="Flat world map"></canvas>
     <div id="labels"></div>
     <div id="pin-scores"></div>
-    <p id="globe-fallback" hidden>WebGL is off on this computer, so the globe cannot turn.</p>
+    <p id="globe-fallback" hidden>WebGL is off on this computer, so the globe cannot turn. Flat map remains available.</p>
+    <div id="map-controls" role="toolbar" aria-label="Map controls">
+      <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+      <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+      <button type="button" id="zoom-reset" aria-label="Reset view">⌂</button>
+      <button type="button" id="north-reset" aria-label="Reset north">N</button>
+    </div>
+    <p id="view-banner" hidden></p>
+    <p id="offline-banner" hidden></p>
+    <p id="oversample-banner" hidden></p>
+    <div id="compare-pane" aria-hidden="true"><p id="compare-label"></p></div>
   </div>
   <form id="pin-form" class="sheet">
     <h2>Pin</h2>
@@ -357,12 +405,39 @@
     <button class="primary" type="submit">Pin</button>
     <p id="status" role="status">Waiting for a pin.</p>
   </form>
-  <aside id="layers" class="sheet" hidden>
+  <aside id="layers" class="sheet">
     <div class="sheet-head">
       <h2>Layers</h2>
       <button type="button" class="ghost" id="layers-close">Close</button>
     </div>
     <p id="layer-note">Each layer turns on and off by itself. Tiles load only after a network layer is on.</p>
+    <label class="span2">Search layers
+      <input id="layer-search" type="search" placeholder="Search layers" autocomplete="off">
+    </label>
+    <div class="tools">
+      <button type="button" class="ghost" id="layer-all">All</button>
+      <button type="button" class="ghost" id="layer-none">None</button>
+      <button type="button" class="ghost" id="layer-reset">Reset</button>
+    </div>
+    <p id="request-count" class="chip">Requested 2 · live 0</p>
+    <div id="wb-tree" class="wb-tree" role="tree" aria-label="Layer tree"></div>
+    <label data-research-only>Preset
+      <select id="preset-select" aria-label="Research preset">
+        <option value="">Choose a preset</option>
+        <option value="geopolitical">Geopolitical</option>
+        <option value="maritime">Maritime</option>
+        <option value="archaeological">Archaeological</option>
+        <option value="economic">Economic</option>
+        <option value="environmental">Environmental</option>
+        <option value="historical_audit">Historical audit</option>
+        <option value="lost_trace">Lost trace</option>
+        <option value="pattern_discovery">Pattern discovery</option>
+      </select>
+    </label>
+    <p id="preset-note" class="chip" data-research-only></p>
+    <p id="save-status" class="chip"></p>
+    <details class="legacy-layers">
+      <summary>Cartographic switches</summary>
     <label class="layer"><input id="layer-land" type="checkbox" checked> Blank earth, continents only</label>
     <label class="layer"><input id="layer-borders" type="checkbox" checked> Estimated country borders and names</label>
     <label class="span2">Era <output id="era-value">1914</output>
@@ -461,7 +536,47 @@
       <ul id="shadow-list"></ul>
       <button type="button" class="ghost" id="shadow-refresh">Refresh</button>
     </section>
+    </details>
   </aside>
+  <aside id="inspector" aria-label="Inspector">
+    <div class="sheet-head">
+      <h2>Inspector</h2>
+      <button type="button" class="ghost" id="inspector-close">Close</button>
+    </div>
+    <p class="chip">Inspection only. Original records stay unchanged.</p>
+    <dl id="inspector-body"></dl>
+    <table id="feature-table" hidden>
+      <caption>Selected features</caption>
+      <thead><tr><th>Feature</th><th>Class</th><th>Uncertainty</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <section data-audit-only>
+      <h3>Audit</h3>
+      <p>Read-only inspection. Hash verification uses the original receipt. Timeline never rewrites receipts.</p>
+    </section>
+    <section data-research-only>
+      <h3>Charts</h3>
+      <p>Linked selections use the same snapshot. Nulls stay null. No interpolated certainty.</p>
+    </section>
+  </aside>
+  <div id="timeline" role="region" aria-label="Time">
+    <strong>Time</strong>
+    <label>Basis
+      <select id="time-basis" aria-label="Time basis">
+        <option value="civil">Civil BCE/CE</option>
+        <option value="lookback">Lookback</option>
+        <option value="modern">Modern</option>
+        <option value="model">Model rail</option>
+      </select>
+    </label>
+    <output id="time-label">1914 CE</output>
+    <input id="time-slider" type="range" min="-500" max="2010" value="1914" step="1" aria-label="Historical time">
+    <button type="button" class="ghost" id="time-play">Play</button>
+    <button type="button" class="ghost" id="time-step">Step</button>
+    <button type="button" class="ghost" id="time-compare">Compare</button>
+    <div id="coverage-bar" aria-label="Source coverage"></div>
+    <span class="chip">Coverage: verified · partial · unavailable · modeled · quarantined</span>
+  </div>
   <article id="pin-card" class="sheet" hidden>
     <h2 id="card-event"></h2>
     <dl>
@@ -573,5 +688,6 @@
   </div>
   <script type="module" src="/static/globe.js"></script>
   <script type="module" src="/static/mesh.js"></script>
+  <script type="module" src="/static/workbench.js"></script>
 </body>
 </html>

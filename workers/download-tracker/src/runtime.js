@@ -387,6 +387,20 @@ export async function handleRuntimeApi(request, url) {
       return json({ error: String(err && err.message ? err.message : err) }, 400);
     }
   }
+  if ((path === "/v1/ui/registry" || path === "/v1/ui_registry") && request.method === "GET") {
+    try {
+      return json(displayEnvelope("ui_registry", await runOp("ui_registry", {}, [])));
+    } catch (err) {
+      return json({ error: String(err && err.message ? err.message : err), stored: false }, 400);
+    }
+  }
+  if ((path === "/v1/ui/catalog" || path === "/v1/ui_catalog") && request.method === "GET") {
+    try {
+      return json(displayEnvelope("ui_catalog", await runOp("ui_catalog", {}, [])));
+    } catch (err) {
+      return json({ error: String(err && err.message ? err.message : err), stored: false }, 400);
+    }
+  }
   if (path === "/v1/example" && request.method === "GET") {
     try {
       return json(await runOp("example", {}, []));
