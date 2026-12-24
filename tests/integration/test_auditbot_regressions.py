@@ -33,23 +33,23 @@ def test_p2_1_sqlite_append_only_triggers(tmp_path, monkeypatch) -> None:
     conn.close()
 
 
-def test_p2_1_verify_detects_broken_prev_and_import_gap() -> None:
+def test_p2_1_verify_detects_broken_prev_and_import_gap(tmp_path) -> None:
     staged = dispatch("history_source_stage", {"text": "a", "selector": "s", "rights_status": "approved"})
     admitted = dispatch("history_admit", {"candidate_id": staged["candidate_id"]})
     exported = dispatch("mesh_export", {})
     receipts = list(exported["receipts"])
     assert dispatch("history_verify", {})["ok"] is True
-    other = HistoryEngine(db_path=str(admitted["h"]) + "-gap.sqlite")
+    other = HistoryEngine(db_path=tmp_path / "gap.sqlite")
     middle_dropped = [receipts[0], receipts[-1]] if len(receipts) > 2 else receipts[1:]
     with pytest.raises(CardError) as err:
         other.import_bundle({"receipts": middle_dropped})
     assert err.value.code in {"CHAIN_FAIL", "HASH_FAIL", "NOT_FOUND"}
 
 
-def test_p2_1_checkpoint_fails_when_tip_missing() -> None:
+def test_p2_1_checkpoint_fails_when_tip_missing(tmp_path) -> None:
     dispatch("history_source_stage", {"text": "ckpt", "selector": "s", "rights_status": "approved"})
     ckpt = dispatch("mesh_checkpoint", {})
-    other = HistoryEngine(db_path=str(ckpt["checkpoint"]["id"]) + "-empty.sqlite")
+    other = HistoryEngine(db_path=tmp_path / "empty.sqlite")
     with pytest.raises(CardError) as err:
         other.verify_checkpoint({"checkpoint": ckpt["checkpoint"]})
     assert err.value.code == "CHECKPOINT_FAIL"

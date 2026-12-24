@@ -4,6 +4,7 @@ __pycache__/
 dist/
 *.egg-info/
 .pytest_cache/
+*.sqlite
 node_modules/
 workers/download-tracker/node_modules/
 .wrangler
