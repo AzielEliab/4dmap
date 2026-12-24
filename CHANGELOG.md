@@ -10,6 +10,7 @@ Author: Aziel Eliab. Spec: 4DM-WP-1.0. Softwares bucket: Plain.
 - Legacy 4DM-CARD bytes, ids, and hashes stay unchanged. No public write endpoint.
 - Import accepts only an exact prefix extension of the stored Plane C chain (`AZC-IMPORT-ROLLBACK` otherwise).
 - CLI and loopback chain writes use an exclusive file lock and atomic replace.
+- Incoming entries stay capped at 64 KiB. Stored chain files and import bundles use a separate larger limit.
 
 ## Unreleased — AZNews desk beside the inspection frame
 

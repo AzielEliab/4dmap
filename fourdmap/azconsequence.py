@@ -83,6 +83,7 @@ MAX_GAP_LEN = 512
 MAX_SOURCE_REFS = 256
 MAX_LABEL = 240
 MAX_JSON_BYTES = 65536
+MAX_CHAIN_FILE_BYTES = 64 * 1024 * 1024
 WRITE_OPS = frozenset({"azconsequence_ingest", "azconsequence_import"})
 CROSS_REQUIRED = (
     "schema",
@@ -107,7 +108,7 @@ _EMAIL_RE = re.compile(r"[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}", re.I)
 _PHONE_RE = re.compile(r"(?<!\w)(?:\+?\d[\d\-\s().]{8,}\d)(?!\w)")
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
-_IPV6_RE = re.compile(r"\b(?:[A-F0-9]{1,4}:){2,7}[A-F0-9]{1,4}\b", re.I)
+_IPV6_TOKEN_RE = re.compile(r"[0-9A-Fa-f:.%]+")
 
 _CHAIN: list[dict[str, Any]] = []
 
@@ -166,8 +167,11 @@ def _scan_pii_text(text: str, label: str) -> None:
     for match in _IPV4_RE.findall(text):
         if _looks_like_ip(match):
             _refuse("AZC-PII", f"{label} contains an IP address")
-    for match in _IPV6_RE.findall(text):
-        if _looks_like_ip(match):
+    for match in _IPV6_TOKEN_RE.findall(text):
+        candidate = match.strip(".")
+        if ":" not in candidate:
+            continue
+        if _looks_like_ip(candidate):
             _refuse("AZC-PII", f"{label} contains an IP address")
 
 
@@ -361,10 +365,10 @@ def _reject_constant(name: str) -> None:
     _refuse("AZC-NAN", f"{name} is refused; NaN and Infinity are not valid JSON numbers")
 
 
-def parse_json(text: str) -> Any:
+def parse_json(text: str, *, max_bytes: int = MAX_JSON_BYTES) -> Any:
     raw = text if isinstance(text, str) else ""
-    if len(raw.encode("utf-8")) > MAX_JSON_BYTES:
-        _refuse("AZC-SIZE", f"pattern-chain JSON exceeds {MAX_JSON_BYTES} bytes")
+    if len(raw.encode("utf-8")) > max_bytes:
+        _refuse("AZC-SIZE", f"pattern-chain JSON exceeds {max_bytes} bytes")
     try:
         return json.loads(
             raw,
@@ -375,6 +379,23 @@ def parse_json(text: str) -> Any:
         raise
     except json.JSONDecodeError as exc:
         raise CardError("AZC-JSON", "pattern-chain JSON is not valid") from exc
+
+
+def _assert_entry_bytes(value: Any) -> None:
+    raw = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(raw) > MAX_JSON_BYTES:
+        _refuse("AZC-SIZE", f"pattern-chain entry exceeds {MAX_JSON_BYTES} bytes")
+
+
+def _assert_depth(value: Any, depth: int = 0) -> None:
+    _cap_depth(depth)
+    if isinstance(value, dict):
+        for inner in value.values():
+            _assert_depth(inner, depth + 1)
+        return
+    if isinstance(value, list):
+        for inner in value:
+            _assert_depth(inner, depth + 1)
 
 
 def domain_hash(domain: str, core: dict[str, Any]) -> str:
@@ -442,6 +463,7 @@ def _spatial_region(value: Any) -> dict[str, Any] | None:
         return None
     if not isinstance(value, dict):
         _refuse("AZC-SPATIAL", "spatial_region must be an object or null")
+    _assert_depth(value)
     scan_identity(value)
     scan_intent(value)
     _scan_pii(value, "spatial_region")
@@ -564,6 +586,8 @@ def _source_refs(value: Any) -> list[str]:
 def validate_envelope(payload: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(payload, dict):
         _refuse("AZC-FIELD", "pattern-chain envelope must be an object")
+    _assert_depth(payload)
+    _assert_entry_bytes(payload)
     extra = set(payload) - ALLOWED_FIELDS
     if extra:
         _refuse("AZC-FIELD", f"unsupported envelope keys: {sorted(extra)}")
@@ -738,6 +762,8 @@ def emit_cross_lattice(
 def verify_cross_lattice(
     point: dict[str, Any],
     chain: list[dict[str, Any]] | None = None,
+    *,
+    require_membership: bool = True,
 ) -> dict[str, Any]:
     if not isinstance(point, dict):
         _refuse("AZC-CROSS", "cross-lattice point must be an object")
@@ -763,9 +789,10 @@ def verify_cross_lattice(
     digest = domain_hash(CROSS_DOMAIN, core)
     if point.get("h") != digest:
         _refuse("HASH_FAIL", "fail-closed: cross-lattice hash mismatch")
-    if chain is not None:
+    if require_membership:
+        rows = _CHAIN if chain is None else chain
         wanted = _hex64(point.get("pattern_h"), "pattern_h")
-        if not any(isinstance(row, dict) and row.get("h") == wanted for row in chain):
+        if not any(isinstance(row, dict) and row.get("h") == wanted for row in rows):
             _refuse("AZC-CROSS", "pattern_h is not a member of the azconsequence chain")
     return {"ok": True, "h": digest, "plane": PLANE_C, "baseline_promotion": False}
 
@@ -793,7 +820,7 @@ def load_chain_file(path: Path | None = None) -> list[dict[str, Any]]:
     target = path or chain_path()
     if not target.is_file():
         return []
-    data = parse_json(target.read_text(encoding="utf-8"))
+    data = parse_json(target.read_text(encoding="utf-8"), max_bytes=MAX_CHAIN_FILE_BYTES)
     if isinstance(data, list):
         entries = data
     elif isinstance(data, dict) and isinstance(data.get("entries"), list):
@@ -852,6 +879,8 @@ def ingest_entry(
     cards: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     snap = _snapshot_cards(cards)
+    if "entries" in payload:
+        _refuse("AZC-FIELD", "azconsequence_ingest does not accept entries; ingest one envelope onto the stored chain")
     envelope = payload.get("envelope") if isinstance(payload.get("envelope"), dict) else payload
     if payload.get("baseline_promotion") is True or envelope.get("baseline_promotion") is True:
         _refuse("AZC-PROMOTE", "azconsequence scenario links are never promoted to Plane A")
@@ -909,7 +938,7 @@ def import_chain_op(payload: dict[str, Any], cards: list[dict[str, Any]] | None 
     snap = _snapshot_cards(cards)
     bundle = payload.get("bundle") if payload.get("bundle") is not None else payload
     if isinstance(bundle, str):
-        bundle = parse_json(bundle)
+        bundle = parse_json(bundle, max_bytes=MAX_CHAIN_FILE_BYTES)
     if isinstance(bundle, dict) and isinstance(bundle.get("entries"), list):
         entries = bundle["entries"]
     elif isinstance(bundle, list):

@@ -654,7 +654,7 @@ def _build_parser() -> MapParser:
 
 
 def _azconsequence_cli(args: argparse.Namespace, as_json: bool) -> int:
-    from .azconsequence import durable_run, parse_json
+    from .azconsequence import MAX_CHAIN_FILE_BYTES, durable_run, parse_json
     from .chainfile import load_cards
 
     command = str(args.command)
@@ -664,10 +664,10 @@ def _azconsequence_cli(args: argparse.Namespace, as_json: bool) -> int:
         if command == "azconsequence-ingest":
             payload = {"envelope": parse_json(Path(args.envelope).read_text(encoding="utf-8"))}
         elif command == "azconsequence-verify" and getattr(args, "chain", None):
-            data = parse_json(Path(args.chain).read_text(encoding="utf-8"))
+            data = parse_json(Path(args.chain).read_text(encoding="utf-8"), max_bytes=MAX_CHAIN_FILE_BYTES)
             payload = data if isinstance(data, dict) else {"entries": data}
         elif command == "azconsequence-import":
-            payload = {"bundle": parse_json(Path(args.bundle).read_text(encoding="utf-8"))}
+            payload = {"bundle": parse_json(Path(args.bundle).read_text(encoding="utf-8"), max_bytes=MAX_CHAIN_FILE_BYTES)}
         elif command == "azconsequence-cross" and getattr(args, "point", None):
             payload = {"point": parse_json(Path(args.point).read_text(encoding="utf-8"))}
         cards = load_cards()

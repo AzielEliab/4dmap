@@ -540,6 +540,10 @@ def test_pii_patterns_refuse() -> None:
     nested = deepcopy(GOLDEN_GENESIS)
     nested["spatial_region"] = {"note": "public region", "meta": {"personal": True}}
     _refuses(nested, "AZC-PII")
+    for addr in ("2001:db8::1", "::1", "fe80::1"):
+        ipv6 = deepcopy(GOLDEN_GENESIS)
+        ipv6["spatial_region"] = {"place": f"sensor {addr}"}
+        _refuses(ipv6, "AZC-PII")
 
 
 def test_depth_and_size_caps_refuse() -> None:
@@ -602,4 +606,136 @@ def test_truthy_baseline_annotation_refuses() -> None:
         bad = deepcopy(GOLDEN_GENESIS)
         bad["baseline"] = value
         _refuses(bad, "AZC-PROMOTE")
+
+
+def _chain_row(index: int, prev: str) -> dict:
+    row = deepcopy(GOLDEN_GENESIS)
+    row["seq"] = str(index)
+    row["prev"] = prev
+    row["receipt_hash"] = f"{index:064x}"
+    minute, second = divmod(index, 60)
+    row["recorded_at"] = f"2026-12-23T01:{minute:02d}:{second:02d}Z"
+    row["evidence_gaps"] = ["Family C unavailable", ("gap-pad-" + ("x" * 400))]
+    return row
+
+
+def test_stored_chain_over_64kib_still_operates(tmp_path: Path, monkeypatch, capsys) -> None:
+    chain_file, _lattice = _cli_env(tmp_path, monkeypatch)
+    prev = GENESIS_PREV
+    last = None
+    for index in range(55):
+        row = _chain_row(index, prev)
+        if last is not None:
+            row["prev"] = last["h"]
+        path = _write_envelope(tmp_path / f"e{index}.json", row)
+        assert main(["azconsequence-ingest", "--json", "--envelope", str(path)]) == 0
+        last = json.loads(capsys.readouterr().out)["entry"]
+        prev = last["h"]
+    assert chain_file.stat().st_size > 65536
+    assert main(["azconsequence-status", "--json"]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["n"] == 55
+    exported = tmp_path / "big-export.json"
+    assert main(["azconsequence-export", "--json", "-o", str(exported)]) == 0
+    assert exported.stat().st_size > 65536
+    assert main(["azconsequence-verify", "--json"]) == 0
+    verified = json.loads(capsys.readouterr().out)
+    assert verified["n"] == 55
+    nxt = _chain_row(55, last["h"])
+    nxt_path = _write_envelope(tmp_path / "e55.json", nxt)
+    assert main(["azconsequence-ingest", "--json", "--envelope", str(nxt_path)]) == 0
+    ingested = json.loads(capsys.readouterr().out)
+    assert ingested["n"] == 56
+    assert main(["azconsequence-export", "--json", "-o", str(exported)]) == 0
+    assert main(["azconsequence-import", "--json", "--bundle", str(exported)]) == 0
+    imported = json.loads(capsys.readouterr().out)
+    assert imported["n"] == 56
+
+
+def test_loopback_rejects_oversize_entry_and_duplicate_keys(tmp_path: Path, monkeypatch) -> None:
+    import threading
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+
+    from fourdmap.server import make_server
+
+    _cli_env(tmp_path, monkeypatch)
+    httpd = make_server(port=0)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    port = httpd.server_address[1]
+    try:
+        huge = deepcopy(GOLDEN_GENESIS)
+        huge["spatial_region"] = {"blob": "x" * 70000}
+        body = json.dumps({"payload": huge}).encode("utf-8")
+        assert len(body) > 65536
+        req = Request(
+            f"http://127.0.0.1:{port}/v1/azconsequence_ingest",
+            data=body,
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            urlopen(req)
+            raise AssertionError("oversize loopback entry accepted")
+        except HTTPError as err:
+            refused = json.loads(err.read().decode("utf-8"))
+            assert err.code == 400
+            assert refused["code"] == "AZC-SIZE"
+        dup = (
+            b'{"payload":{"schema":"4dm.pattern_chain.azconsequence.v1","chain":"azconsequence",'
+            b'"link_kind":"scenario_link_only","baseline_promotion":false,"personal":true,'
+            b'"personal":false,"public_info":true,"case_id":"synthetic-hvac-training",'
+            b'"receipt_hash":"' + (b"11" * 32) + b'","prev":"' + (b"0" * 64) + b'",'
+            b'"seq":"0","recorded_at":"2026-12-23T00:00:00Z",'
+            b'"temporal_window":{"start":null,"end":null,"basis":null},'
+            b'"spatial_region":null,"top_scenarios":[],"rank_unstable":false,'
+            b'"evidence_gaps":[],"source_refs":[]}}'
+        )
+        req = Request(
+            f"http://127.0.0.1:{port}/v1/azconsequence_ingest",
+            data=dup,
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            urlopen(req)
+            raise AssertionError("duplicate JSON keys accepted")
+        except HTTPError as err:
+            refused = json.loads(err.read().decode("utf-8"))
+            assert err.code == 400
+            assert refused["code"] == "AZC-DUP-KEY"
+    finally:
+        httpd.shutdown()
+        thread.join(timeout=2)
+
+
+def test_deep_spatial_region_raises_card_error() -> None:
+    nested: dict = {"leaf": "ok"}
+    cursor = nested
+    for _ in range(995):
+        cursor = {"child": cursor}
+    deep = deepcopy(GOLDEN_GENESIS)
+    deep["spatial_region"] = cursor
+    _refuses(deep, "AZC-DEPTH")
+
+
+def test_ingest_rejects_entries_key() -> None:
+    try:
+        dispatch("azconsequence_ingest", {"envelope": GOLDEN_GENESIS, "entries": []})
+        raise AssertionError("ingest accepted entries")
+    except CardError as err:
+        assert err.code == "AZC-FIELD"
+
+
+def test_cross_lattice_defaults_to_stored_chain_membership() -> None:
+    first = dispatch("azconsequence_ingest", GOLDEN_GENESIS)
+    point = emit_cross_lattice(first["entry"])
+    assert verify_cross_lattice(point)["ok"] is True
+    reset_azconsequence_chain()
+    try:
+        verify_cross_lattice(point)
+        raise AssertionError("membership skipped when chain is None")
+    except CardError as err:
+        assert err.code == "AZC-CROSS"
+    assert verify_cross_lattice(point, require_membership=False)["ok"] is True
+
 
