@@ -170,6 +170,7 @@ def build_tree(requested: list[str] | None = None, *, query: str = "", year: int
             leaf = _availability_for(row["id"], row["id"] in requested_set, year)
             leaf["id"] = row["id"]
             leaf["label"] = row["label"]
+            leaf["display_label"] = row["label"]
             leaves.append(leaf)
         if q and not leaves and q not in label.lower() and q not in code.lower():
             continue
@@ -192,6 +193,7 @@ def build_tree(requested: list[str] | None = None, *, query: str = "", year: int
                 {
                     "id": child["id"],
                     "label": child["label"],
+                    "display_label": child["label"],
                     "kind": "cross_link",
                     "registry_refs": refs,
                     "requested": requested_child,
@@ -207,7 +209,7 @@ def build_tree(requested: list[str] | None = None, *, query: str = "", year: int
     for row in CARTOGRAPHIC_OVERLAYS:
         if q and q not in row["id"] and q not in row["label"].lower():
             continue
-        carto_leaves.append({**_availability_for(row["id"], row["id"] in requested_set, year), "id": row["id"], "label": row["label"]})
+        carto_leaves.append({**_availability_for(row["id"], row["id"] in requested_set, year), "id": row["id"], "label": row["label"], "display_label": row["label"]})
     carto = _parent_node("carto", "Cartographic overlays", carto_leaves, kind="cartographic")
 
     unique_requested = sorted({lid for lid in requested_set if lid in set(registry_ids()) or lid in set(cartographic_ids())})

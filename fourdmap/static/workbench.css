@@ -208,14 +208,16 @@ body.workbench-2 .wb-row {
   margin: 0.2rem 0;
 }
 body.workbench-2 .wb-row input[type="checkbox"] { margin-top: 0.25rem; }
+body.workbench-2 .wb-label { font-weight: 500; }
 body.workbench-2 .avail {
   display: inline-block;
-  margin-left: 0.3rem;
+  margin-left: 0.35rem;
   border: 1px solid var(--line);
   border-radius: 999px;
-  padding: 0 0.35rem;
+  padding: 0.02rem 0.4rem;
   font-size: 0.68rem;
-  font-weight: 700;
+  font-weight: 650;
+  letter-spacing: 0.01em;
 }
 body.workbench-2 .avail[data-status="HELD"],
 body.workbench-2 .avail[data-status="ABSENT"],

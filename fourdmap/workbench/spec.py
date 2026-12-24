@@ -24,13 +24,13 @@ AVAILABILITY = ("HELD", "ABSENT", "QUARANTINED", "OUTSIDE TIME", "AVAILABLE", "P
 
 # Cartographic overlay IDs are UI-only. They are not analytical registry IDs.
 CARTOGRAPHIC_OVERLAYS = (
-    {"id": "carto.land", "label": "Blank earth", "kind": "cartographic"},
-    {"id": "carto.borders", "label": "Estimated country borders", "kind": "cartographic"},
+    {"id": "carto.land", "label": "Land", "kind": "cartographic"},
+    {"id": "carto.borders", "label": "Borders", "kind": "cartographic"},
     {"id": "carto.satellite", "label": "Satellite", "kind": "cartographic"},
     {"id": "carto.topo", "label": "Topography", "kind": "cartographic"},
     {"id": "carto.bathy", "label": "Bathymetry", "kind": "cartographic"},
-    {"id": "carto.features", "label": "Major geo features", "kind": "cartographic"},
-    {"id": "carto.anomaly", "label": "Anomaly boundaries", "kind": "cartographic"},
+    {"id": "carto.features", "label": "Geo Features", "kind": "cartographic"},
+    {"id": "carto.anomaly", "label": "Anomaly Boundaries", "kind": "cartographic"},
     {"id": "carto.subsurface", "label": "Subsurface", "kind": "cartographic"},
     {"id": "carto.shadow", "label": "Softwares · Shadow", "kind": "cartographic"},
 )

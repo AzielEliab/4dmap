@@ -81,6 +81,31 @@ function parentState(node) {
   return { checked: all, mixed: any && !all };
 }
 
+function humanLabel(child) {
+  const raw = String((child && (child.label || child.display_label)) || "").trim();
+  if (raw) return raw;
+  const id = String((child && (child.layer_id || child.id)) || "");
+  return id.replace(/^(xref|carto|family)\./, "").replace(/[-_]/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()) || "Layer";
+}
+
+function canonicalId(child) {
+  return (child && (child.layer_id || (child.registry_refs && child.registry_refs[0]) || child.id)) || "";
+}
+
+function humanStatus(status) {
+  const map = {
+    ABSENT: "Absent",
+    HELD: "Held",
+    AVAILABLE: "Available",
+    PARTIAL: "Partial",
+    QUARANTINED: "Quarantined",
+    "OUTSIDE TIME": "Outside time",
+    LIVE: "Live",
+  };
+  const key = String(status || "ABSENT");
+  return map[key] || key.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
 function renderTree() {
   const host = $("wb-tree");
   if (!host) return;
@@ -111,22 +136,26 @@ function renderTree() {
     summary.append(count);
     details.append(summary);
     for (const child of group.children || []) {
-      const label = (child.label || child.layer_id || child.id || "").toLowerCase();
-      if (q && !label.includes(q) && !(child.layer_id || "").toLowerCase().includes(q)) continue;
+      const label = humanLabel(child).toLowerCase();
+      const id = canonicalId(child);
+      if (q && !label.includes(q) && !String(id).toLowerCase().includes(q) && !(child.id || "").toLowerCase().includes(q)) continue;
       const row = document.createElement("label");
       row.className = "wb-row";
+      row.dataset.layerId = id;
+      row.title = id;
       const leaf = document.createElement("input");
       leaf.type = "checkbox";
       leaf.checked = Boolean(child.requested);
-      const id = child.layer_id || (child.registry_refs && child.registry_refs[0]) || child.id;
       leaf.dataset.layerId = id;
+      leaf.setAttribute("aria-label", humanLabel(child));
       leaf.addEventListener("change", () => toggleLeaf(id, leaf.checked, child));
       const text = document.createElement("span");
-      text.textContent = `${child.layer_id || child.id} ${child.label || ""}`;
+      text.className = "wb-label";
+      text.textContent = humanLabel(child);
       const badge = document.createElement("span");
       badge.className = "avail";
       badge.dataset.status = child.availability || "ABSENT";
-      badge.textContent = child.availability || "ABSENT";
+      badge.textContent = humanStatus(child.availability || "ABSENT");
       text.append(badge);
       row.append(leaf, text);
       details.append(row);
@@ -266,7 +295,7 @@ function applyViewHonesty(view) {
     return;
   }
   if (view.availability === "ABSENT" || view.availability === "HELD") {
-    setBanner("view-banner", `${view.label}: ${view.availability}. ${view.note || ""}`, true);
+    setBanner("view-banner", `${view.label}: ${humanStatus(view.availability)}. ${view.note || ""}`, true);
     return;
   }
   setBanner("view-banner", view.note || "", Boolean(view.note));

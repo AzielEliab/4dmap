@@ -620,6 +620,33 @@ def test_cluster_does_not_invent_coordinates() -> None:
     assert missing["zero_zero_invented"] is False
 
 
+def test_layer_tree_exposes_human_labels_and_canonical_ids() -> None:
+    tree = build_tree(["carto.land", "carto.borders"])
+    lakes = None
+    for family in tree["families"]:
+        for child in family["children"]:
+            if child["id"] == "xref.lakes":
+                lakes = child
+    assert lakes is not None
+    assert lakes["label"] == "Lakes"
+    assert lakes["display_label"] == "Lakes"
+    assert "carto.features" in lakes["registry_refs"]
+    civ = next(node for node in tree["domains"] if node["id"] == "CIV")
+    politics = next(child for child in civ["children"] if child["layer_id"] == "CIV-01")
+    assert politics["label"] == "Politics"
+    assert politics["id"] == "CIV-01"
+    land = next(child for child in tree["cartographic"]["children"] if child["id"] == "carto.land")
+    assert land["label"] == "Land"
+    js = (ROOT / "fourdmap" / "static" / "workbench.js").read_text(encoding="utf-8")
+    assert "text.textContent = humanLabel(child)" in js
+    assert "leaf.dataset.layerId = id" in js
+    assert "`${child.layer_id || child.id} ${child.label || \"\"}`" not in js
+    html = (ROOT / "fourdmap" / "static" / "index.html").read_text(encoding="utf-8")
+    assert ">Historical Atlas<" in html
+    assert ">Custom Canvas<" in html
+    assert ">Red / Black<" in html
+
+
 def test_coverage_bar_states() -> None:
     bar = coverage_bar()
     assert set(bar["states"]) == {"verified", "partial", "unavailable", "modeled", "quarantined"}
