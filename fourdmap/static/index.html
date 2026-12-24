@@ -145,7 +145,11 @@
       width: min(22rem, calc(100% - 2rem));
       max-height: calc(100% - 5.4rem);
       overflow: auto;
+      z-index: 3;
     }
+    #pattern-mesh { margin: 0.6rem 0; }
+    #pattern-mesh summary { cursor: pointer; font-weight: 700; }
+    #pattern-mesh-tree details { margin: 0.25rem 0; }
     #layers[hidden] { display: none; }
     #layers h2 { margin: 0; font-size: 1.05rem; }
     .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.35rem; }
@@ -444,6 +448,11 @@
       <p id="viewer-engine-status" class="chip">Keyless dual-viewer ready (no Cesium ion token).</p>
       <button type="button" class="ghost" id="viewer-engine-reset">Use device default</button>
     </details>
+    <details id="pattern-mesh">
+      <summary>Pattern mesh · 16 domains / 128 layers</summary>
+      <p class="chip">Unknown or unlicensed layers stay ABSENT or HELD. Toggles never fabricate maps.</p>
+      <div id="pattern-mesh-tree" aria-live="polite"></div>
+    </details>
     <label class="layer"><input id="layer-shadow" type="checkbox"> Softwares · Shadow</label>
     <section id="shadow" data-endpoint="/v1/shadow_links">
       <h3>Softwares · Shadow</h3>
@@ -563,5 +572,6 @@
     </details>
   </div>
   <script type="module" src="/static/globe.js"></script>
+  <script type="module" src="/static/mesh.js"></script>
 </body>
 </html>

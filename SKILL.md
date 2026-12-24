@@ -40,6 +40,7 @@ Host: `https://4dmap-download-tracker.vibelock.workers.dev`
 | POST | `/v1/{card_export,card_import,frame_status,axis_describe,walk_trace,verify_chain}` | 0.2.0 read/write ops. |
 | POST | `/v1/{memory_cite,memory_observe}` | Optional AKM-TRIAD-1.0 fabric cite/observe. Not a Softwares slug. |
 | POST | `/v1/{library_pin,plot,possibility,pattern_recall,lattice_tip,poison_refuse,neighbor_cite}` | Library pin frames + lattice memory. Growth-ON. |
+| POST | `/v1/{mesh_layer_list,receipt_golden,cross_lattice_golden,cross_lattice_verify}` | Read-only History Lock / Pattern Mesh / cross-lattice inspection. Hosted writes stay OFF unless authorized and confirmed. |
 
 OpenAPI: `https://4dmap-download-tracker.vibelock.workers.dev/openapi.json`
 

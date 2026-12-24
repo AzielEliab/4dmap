@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "4dm.receipt.v1",
+  "type": "object",
+  "required": ["schema", "rail", "kind", "id", "prev", "parents", "seq", "recorded_at", "payload_hash", "actor_ref", "policy_version"],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {"const": "4dm.receipt.v1"},
+    "rail": {"enum": ["evidence", "derivation", "control", "legacy"]},
+    "seq": {"type": "string"},
+    "prev": {"type": "string", "minLength": 64, "maxLength": 64},
+    "payload_hash": {"type": "string", "minLength": 64, "maxLength": 64}
+  }
+}

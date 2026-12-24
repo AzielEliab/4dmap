@@ -1,0 +1,1562 @@
+{
+  "spec": "4DM-LAYER-CONTRACT-2.0",
+  "author": "Aziel Eliab",
+  "domains": [
+    {
+      "id": "CIV",
+      "label": "Civilization & governance"
+    },
+    {
+      "id": "ECO",
+      "label": "Economics & commerce"
+    },
+    {
+      "id": "AGR",
+      "label": "Agriculture & resources"
+    },
+    {
+      "id": "HLT",
+      "label": "Human health & biology"
+    },
+    {
+      "id": "SOC",
+      "label": "Society & religion"
+    },
+    {
+      "id": "SAF",
+      "label": "Crime & public safety"
+    },
+    {
+      "id": "TRN",
+      "label": "Transportation & infrastructure"
+    },
+    {
+      "id": "ENV",
+      "label": "Earth & environment"
+    },
+    {
+      "id": "AST",
+      "label": "Astronomy & space"
+    },
+    {
+      "id": "BIO",
+      "label": "Biology & evolution"
+    },
+    {
+      "id": "PSY",
+      "label": "Human behavior & psychology"
+    },
+    {
+      "id": "INF",
+      "label": "Information & knowledge"
+    },
+    {
+      "id": "INS",
+      "label": "Institutions & networks"
+    },
+    {
+      "id": "PHY",
+      "label": "Physical Earth systems"
+    },
+    {
+      "id": "IND",
+      "label": "Industry & material systems"
+    },
+    {
+      "id": "ARC",
+      "label": "Human development & archaeology"
+    }
+  ],
+  "layers": [
+    {
+      "id": "CIV-01",
+      "domain": "CIV",
+      "domain_label": "Civilization & governance",
+      "label": "Politics",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "CIV-02",
+      "domain": "CIV",
+      "domain_label": "Civilization & governance",
+      "label": "Government",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "CIV-03",
+      "domain": "CIV",
+      "domain_label": "Civilization & governance",
+      "label": "Leadership",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "CIV-04",
+      "domain": "CIV",
+      "domain_label": "Civilization & governance",
+      "label": "Law and legislation",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "CIV-05",
+      "domain": "CIV",
+      "domain_label": "Civilization & governance",
+      "label": "Country boundaries",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "CIV-06",
+      "domain": "CIV",
+      "domain_label": "Civilization & governance",
+      "label": "Diplomacy",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "CIV-07",
+      "domain": "CIV",
+      "domain_label": "Civilization & governance",
+      "label": "Wars and conflicts",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "CIV-08",
+      "domain": "CIV",
+      "domain_label": "Civilization & governance",
+      "label": "Assassinations",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ECO-01",
+      "domain": "ECO",
+      "domain_label": "Economics & commerce",
+      "label": "Economics",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ECO-02",
+      "domain": "ECO",
+      "domain_label": "Economics & commerce",
+      "label": "Sovereign debt",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ECO-03",
+      "domain": "ECO",
+      "domain_label": "Economics & commerce",
+      "label": "Currency",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ECO-04",
+      "domain": "ECO",
+      "domain_label": "Economics & commerce",
+      "label": "Trade",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ECO-05",
+      "domain": "ECO",
+      "domain_label": "Economics & commerce",
+      "label": "Tariffs",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ECO-06",
+      "domain": "ECO",
+      "domain_label": "Economics & commerce",
+      "label": "Taxation",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ECO-07",
+      "domain": "ECO",
+      "domain_label": "Economics & commerce",
+      "label": "Employment",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ECO-08",
+      "domain": "ECO",
+      "domain_label": "Economics & commerce",
+      "label": "Business and industry",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AGR-01",
+      "domain": "AGR",
+      "domain_label": "Agriculture & resources",
+      "label": "Agriculture",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AGR-02",
+      "domain": "AGR",
+      "domain_label": "Agriculture & resources",
+      "label": "Crop production",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AGR-03",
+      "domain": "AGR",
+      "domain_label": "Agriculture & resources",
+      "label": "Livestock",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AGR-04",
+      "domain": "AGR",
+      "domain_label": "Agriculture & resources",
+      "label": "Food distribution",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AGR-05",
+      "domain": "AGR",
+      "domain_label": "Agriculture & resources",
+      "label": "Famine and food security",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AGR-06",
+      "domain": "AGR",
+      "domain_label": "Agriculture & resources",
+      "label": "Water resources",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AGR-07",
+      "domain": "AGR",
+      "domain_label": "Agriculture & resources",
+      "label": "Natural resources",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AGR-08",
+      "domain": "AGR",
+      "domain_label": "Agriculture & resources",
+      "label": "Energy production",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "HLT-01",
+      "domain": "HLT",
+      "domain_label": "Human health & biology",
+      "label": "Public health",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "HLT-02",
+      "domain": "HLT",
+      "domain_label": "Human health & biology",
+      "label": "Disease prevalence",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "HLT-03",
+      "domain": "HLT",
+      "domain_label": "Human health & biology",
+      "label": "Epidemics",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "HLT-04",
+      "domain": "HLT",
+      "domain_label": "Human health & biology",
+      "label": "Lifespan and life expectancy",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "HLT-05",
+      "domain": "HLT",
+      "domain_label": "Human health & biology",
+      "label": "Birth rates",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "HLT-06",
+      "domain": "HLT",
+      "domain_label": "Human health & biology",
+      "label": "Mortality rates",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "HLT-07",
+      "domain": "HLT",
+      "domain_label": "Human health & biology",
+      "label": "Nutrition",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "HLT-08",
+      "domain": "HLT",
+      "domain_label": "Human health & biology",
+      "label": "Medical advancement",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SOC-01",
+      "domain": "SOC",
+      "domain_label": "Society & religion",
+      "label": "Religious development",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SOC-02",
+      "domain": "SOC",
+      "domain_label": "Society & religion",
+      "label": "Religious movements and schisms",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SOC-03",
+      "domain": "SOC",
+      "domain_label": "Society & religion",
+      "label": "Culture",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SOC-04",
+      "domain": "SOC",
+      "domain_label": "Society & religion",
+      "label": "Language evolution",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SOC-05",
+      "domain": "SOC",
+      "domain_label": "Society & religion",
+      "label": "Education and literacy",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SOC-06",
+      "domain": "SOC",
+      "domain_label": "Society & religion",
+      "label": "Demographics",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SOC-07",
+      "domain": "SOC",
+      "domain_label": "Society & religion",
+      "label": "Migration",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SOC-08",
+      "domain": "SOC",
+      "domain_label": "Society & religion",
+      "label": "Social movements",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SAF-01",
+      "domain": "SAF",
+      "domain_label": "Crime & public safety",
+      "label": "Crime trends",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SAF-02",
+      "domain": "SAF",
+      "domain_label": "Crime & public safety",
+      "label": "Organized crime prevalence",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SAF-03",
+      "domain": "SAF",
+      "domain_label": "Crime & public safety",
+      "label": "Terrorism trends",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SAF-04",
+      "domain": "SAF",
+      "domain_label": "Crime & public safety",
+      "label": "Corruption",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SAF-05",
+      "domain": "SAF",
+      "domain_label": "Crime & public safety",
+      "label": "Civil unrest",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SAF-06",
+      "domain": "SAF",
+      "domain_label": "Crime & public safety",
+      "label": "Human rights",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SAF-07",
+      "domain": "SAF",
+      "domain_label": "Crime & public safety",
+      "label": "Incarceration",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "SAF-08",
+      "domain": "SAF",
+      "domain_label": "Crime & public safety",
+      "label": "Law enforcement policy",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "TRN-01",
+      "domain": "TRN",
+      "domain_label": "Transportation & infrastructure",
+      "label": "Shipping routes",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "TRN-02",
+      "domain": "TRN",
+      "domain_label": "Transportation & infrastructure",
+      "label": "Flight networks",
+      "enabled": false,
+      "status": "HELD",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "TRN-03",
+      "domain": "TRN",
+      "domain_label": "Transportation & infrastructure",
+      "label": "Highways",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "TRN-04",
+      "domain": "TRN",
+      "domain_label": "Transportation & infrastructure",
+      "label": "Railways",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "TRN-05",
+      "domain": "TRN",
+      "domain_label": "Transportation & infrastructure",
+      "label": "Trade corridors",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "TRN-06",
+      "domain": "TRN",
+      "domain_label": "Transportation & infrastructure",
+      "label": "Urban development",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "TRN-07",
+      "domain": "TRN",
+      "domain_label": "Transportation & infrastructure",
+      "label": "Communication networks",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "TRN-08",
+      "domain": "TRN",
+      "domain_label": "Transportation & infrastructure",
+      "label": "Technology and invention",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ENV-01",
+      "domain": "ENV",
+      "domain_label": "Earth & environment",
+      "label": "Climate",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ENV-02",
+      "domain": "ENV",
+      "domain_label": "Earth & environment",
+      "label": "Weather",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ENV-03",
+      "domain": "ENV",
+      "domain_label": "Earth & environment",
+      "label": "Natural disasters",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ENV-04",
+      "domain": "ENV",
+      "domain_label": "Earth & environment",
+      "label": "Geological activity",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ENV-05",
+      "domain": "ENV",
+      "domain_label": "Earth & environment",
+      "label": "Oceanography",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ENV-06",
+      "domain": "ENV",
+      "domain_label": "Earth & environment",
+      "label": "Environmental pollution",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ENV-07",
+      "domain": "ENV",
+      "domain_label": "Earth & environment",
+      "label": "Land use and deforestation",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ENV-08",
+      "domain": "ENV",
+      "domain_label": "Earth & environment",
+      "label": "Biodiversity",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AST-01",
+      "domain": "AST",
+      "domain_label": "Astronomy & space",
+      "label": "Solar activity",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AST-02",
+      "domain": "AST",
+      "domain_label": "Astronomy & space",
+      "label": "Planetary cycles",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AST-03",
+      "domain": "AST",
+      "domain_label": "Astronomy & space",
+      "label": "Lunar cycles",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AST-04",
+      "domain": "AST",
+      "domain_label": "Astronomy & space",
+      "label": "Eclipses",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AST-05",
+      "domain": "AST",
+      "domain_label": "Astronomy & space",
+      "label": "Meteor impacts",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AST-06",
+      "domain": "AST",
+      "domain_label": "Astronomy & space",
+      "label": "Geomagnetic storms",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AST-07",
+      "domain": "AST",
+      "domain_label": "Astronomy & space",
+      "label": "Cosmic radiation",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "AST-08",
+      "domain": "AST",
+      "domain_label": "Astronomy & space",
+      "label": "Space exploration",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "BIO-01",
+      "domain": "BIO",
+      "domain_label": "Biology & evolution",
+      "label": "Species evolution",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "BIO-02",
+      "domain": "BIO",
+      "domain_label": "Biology & evolution",
+      "label": "Species extinction",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "BIO-03",
+      "domain": "BIO",
+      "domain_label": "Biology & evolution",
+      "label": "Animal migration",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "BIO-04",
+      "domain": "BIO",
+      "domain_label": "Biology & evolution",
+      "label": "Genetic diversity",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "BIO-05",
+      "domain": "BIO",
+      "domain_label": "Biology & evolution",
+      "label": "Invasive species",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "BIO-06",
+      "domain": "BIO",
+      "domain_label": "Biology & evolution",
+      "label": "Ecosystem succession",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "BIO-07",
+      "domain": "BIO",
+      "domain_label": "Biology & evolution",
+      "label": "Pollination networks",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "BIO-08",
+      "domain": "BIO",
+      "domain_label": "Biology & evolution",
+      "label": "Pathogen evolution",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PSY-01",
+      "domain": "PSY",
+      "domain_label": "Human behavior & psychology",
+      "label": "Collective behavior",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PSY-02",
+      "domain": "PSY",
+      "domain_label": "Human behavior & psychology",
+      "label": "Public sentiment",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PSY-03",
+      "domain": "PSY",
+      "domain_label": "Human behavior & psychology",
+      "label": "Consumer behavior",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PSY-04",
+      "domain": "PSY",
+      "domain_label": "Human behavior & psychology",
+      "label": "Social trust",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PSY-05",
+      "domain": "PSY",
+      "domain_label": "Human behavior & psychology",
+      "label": "Behavioral adaptation",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PSY-06",
+      "domain": "PSY",
+      "domain_label": "Human behavior & psychology",
+      "label": "Psychological health",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PSY-07",
+      "domain": "PSY",
+      "domain_label": "Human behavior & psychology",
+      "label": "Population-level risk perception",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PSY-08",
+      "domain": "PSY",
+      "domain_label": "Human behavior & psychology",
+      "label": "Generational value changes",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INF-01",
+      "domain": "INF",
+      "domain_label": "Information & knowledge",
+      "label": "Information propagation",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INF-02",
+      "domain": "INF",
+      "domain_label": "Information & knowledge",
+      "label": "Media coverage",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INF-03",
+      "domain": "INF",
+      "domain_label": "Information & knowledge",
+      "label": "Misinformation trends",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INF-04",
+      "domain": "INF",
+      "domain_label": "Information & knowledge",
+      "label": "Scientific discoveries",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INF-05",
+      "domain": "INF",
+      "domain_label": "Information & knowledge",
+      "label": "Historical manuscript transmission",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INF-06",
+      "domain": "INF",
+      "domain_label": "Information & knowledge",
+      "label": "Knowledge preservation and loss",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INF-07",
+      "domain": "INF",
+      "domain_label": "Information & knowledge",
+      "label": "Internet development",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INF-08",
+      "domain": "INF",
+      "domain_label": "Information & knowledge",
+      "label": "Communication technology adoption",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INS-01",
+      "domain": "INS",
+      "domain_label": "Institutions & networks",
+      "label": "Institutional formation and collapse",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INS-02",
+      "domain": "INS",
+      "domain_label": "Institutions & networks",
+      "label": "Corporate ownership",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INS-03",
+      "domain": "INS",
+      "domain_label": "Institutions & networks",
+      "label": "Financial networks",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INS-04",
+      "domain": "INS",
+      "domain_label": "Institutions & networks",
+      "label": "International alliances",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INS-05",
+      "domain": "INS",
+      "domain_label": "Institutions & networks",
+      "label": "Religious institutions",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INS-06",
+      "domain": "INS",
+      "domain_label": "Institutions & networks",
+      "label": "Education institutions",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INS-07",
+      "domain": "INS",
+      "domain_label": "Institutions & networks",
+      "label": "Supply chain networks",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "INS-08",
+      "domain": "INS",
+      "domain_label": "Institutions & networks",
+      "label": "Humanitarian organizations",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PHY-01",
+      "domain": "PHY",
+      "domain_label": "Physical Earth systems",
+      "label": "Tectonic plate movement",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PHY-02",
+      "domain": "PHY",
+      "domain_label": "Physical Earth systems",
+      "label": "Geomagnetic field changes",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PHY-03",
+      "domain": "PHY",
+      "domain_label": "Physical Earth systems",
+      "label": "Groundwater systems",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PHY-04",
+      "domain": "PHY",
+      "domain_label": "Physical Earth systems",
+      "label": "Atmospheric circulation",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PHY-05",
+      "domain": "PHY",
+      "domain_label": "Physical Earth systems",
+      "label": "Glacial development",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PHY-06",
+      "domain": "PHY",
+      "domain_label": "Physical Earth systems",
+      "label": "Sea-level changes",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PHY-07",
+      "domain": "PHY",
+      "domain_label": "Physical Earth systems",
+      "label": "Soil composition and erosion",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "PHY-08",
+      "domain": "PHY",
+      "domain_label": "Physical Earth systems",
+      "label": "Geothermal activity",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "IND-01",
+      "domain": "IND",
+      "domain_label": "Industry & material systems",
+      "label": "Manufacturing capacity",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "IND-02",
+      "domain": "IND",
+      "domain_label": "Industry & material systems",
+      "label": "Material consumption",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "IND-03",
+      "domain": "IND",
+      "domain_label": "Industry & material systems",
+      "label": "Mining activity",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "IND-04",
+      "domain": "IND",
+      "domain_label": "Industry & material systems",
+      "label": "Waste generation",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "IND-05",
+      "domain": "IND",
+      "domain_label": "Industry & material systems",
+      "label": "Recycling infrastructure",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "IND-06",
+      "domain": "IND",
+      "domain_label": "Industry & material systems",
+      "label": "Construction patterns",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "IND-07",
+      "domain": "IND",
+      "domain_label": "Industry & material systems",
+      "label": "Industrial automation",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "IND-08",
+      "domain": "IND",
+      "domain_label": "Industry & material systems",
+      "label": "Infrastructure degradation",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ARC-01",
+      "domain": "ARC",
+      "domain_label": "Human development & archaeology",
+      "label": "Ancient settlements",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ARC-02",
+      "domain": "ARC",
+      "domain_label": "Human development & archaeology",
+      "label": "Archaeological discoveries",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ARC-03",
+      "domain": "ARC",
+      "domain_label": "Human development & archaeology",
+      "label": "Civilization formation and collapse",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ARC-04",
+      "domain": "ARC",
+      "domain_label": "Human development & archaeology",
+      "label": "Human ancestry and dispersal",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ARC-05",
+      "domain": "ARC",
+      "domain_label": "Human development & archaeology",
+      "label": "Historical architecture",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ARC-06",
+      "domain": "ARC",
+      "domain_label": "Human development & archaeology",
+      "label": "Artifact distribution",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ARC-07",
+      "domain": "ARC",
+      "domain_label": "Human development & archaeology",
+      "label": "Writing system development",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    },
+    {
+      "id": "ARC-08",
+      "domain": "ARC",
+      "domain_label": "Human development & archaeology",
+      "label": "Historical population density",
+      "enabled": false,
+      "status": "ABSENT",
+      "live": false,
+      "epistemic": "ABSENT",
+      "coverage": null
+    }
+  ],
+  "meta_patterns": [
+    {
+      "id": "MP-01",
+      "name": "Genesis",
+      "guard": "Not actual origin if earlier data missing; left-censored."
+    },
+    {
+      "id": "MP-02",
+      "name": "Growth",
+      "guard": "Same statistic, units, sample definition; intervals."
+    },
+    {
+      "id": "MP-03",
+      "name": "Decay",
+      "guard": "Coverage drop not true disappearance."
+    },
+    {
+      "id": "MP-04",
+      "name": "Migration",
+      "guard": "Comparable geometry, no personal tracking."
+    },
+    {
+      "id": "MP-05",
+      "name": "Recurrence",
+      "guard": "Search-aware null, minimum cycles and holdout."
+    },
+    {
+      "id": "MP-06",
+      "name": "Mutation",
+      "guard": "Feature/version and scale frozen; no semantic claims."
+    },
+    {
+      "id": "MP-07",
+      "name": "Convergence",
+      "guard": "Lineage independence and matched windows."
+    },
+    {
+      "id": "MP-08",
+      "name": "Divergence",
+      "guard": "Uncertainty/coverage and confounder checks."
+    },
+    {
+      "id": "MP-09",
+      "name": "Absence",
+      "guard": "Reporting coverage required; absence of data \u2260 event absence."
+    },
+    {
+      "id": "MP-10",
+      "name": "Contradiction",
+      "guard": "Retain conflicting records; no winner by popularity."
+    },
+    {
+      "id": "MP-11",
+      "name": "Cascade",
+      "guard": "No causal attribution or tactical attack prediction."
+    },
+    {
+      "id": "MP-12",
+      "name": "Failure",
+      "guard": "Include all trials; no cherry-picking or reclassification."
+    },
+    {
+      "id": "MP-13",
+      "name": "Reversal",
+      "guard": "Uncertainty and threshold predeclared; not noise."
+    },
+    {
+      "id": "MP-14",
+      "name": "Persistence",
+      "guard": "Left/right censoring; missing intervals break or flag."
+    },
+    {
+      "id": "MP-15",
+      "name": "Scale",
+      "guard": "Ecological fallacy and modifiable area-unit warnings."
+    },
+    {
+      "id": "MP-16",
+      "name": "Independence",
+      "guard": "Held-out validation; null family and multiplicity."
+    }
+  ]
+}

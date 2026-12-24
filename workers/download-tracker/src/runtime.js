@@ -70,6 +70,7 @@ Host: \`https://4dmap-download-tracker.vibelock.workers.dev\`
 | POST | \`/v1/{memory_cite,memory_observe}\` | Optional AKM-TRIAD-1.0 fabric cite/observe. Not a Softwares slug. |
 | POST | \`/v1/{library_pin,plot,possibility,pattern_recall,lattice_tip,poison_refuse,neighbor_cite}\` | Library pin frames + lattice memory. Growth-ON. |
 | POST | \`/v1/{news_status,news_ingest,news_pin,news_open}\` | AZNews story with no pin, or a pin with no story. Join is live only after a fetched item is stored both ways and opened. No feed is fetched here. 4DMap is not marked live. |
+| POST | \`/v1/{mesh_layer_list,receipt_golden,cross_lattice_golden,cross_lattice_verify}\` | Read-only History Lock / Pattern Mesh / cross-lattice inspection. Hosted writes stay OFF unless authorized and confirmed. |
 
 OpenAPI: \`https://4dmap-download-tracker.vibelock.workers.dev/openapi.json\`
 

@@ -959,6 +959,57 @@ export async function runOp(op, payload = {}, cards = []) {
       note: "optional observation packet for FragGate memory_observe. 4DMap does not own AKM. Not forwarded unless the operator uses FragGate. Posterior ≠ truth. No history rewrite.",
     };
   }
+  const EXT_READ = new Set(["mesh_layer_list", "mesh_layer_status", "receipt_verify", "receipt_golden", "cross_lattice_verify", "cross_lattice_golden", "history_event_list", "history_verify", "audit_engine"]);
+  const EXT_WRITE = new Set(["history_source_stage", "history_admit", "history_refuse", "history_retract", "history_correct", "mesh_pattern_register", "mesh_pattern_run", "mesh_checkpoint", "mesh_import", "cross_lattice_append", "cross_lattice_import", "cross_lattice_sync", "audit_run"]);
+  if (EXT_READ.has(resolved) || EXT_WRITE.has(resolved)) {
+    if (EXT_WRITE.has(resolved) && !(payload.authorized && payload.confirm)) {
+      throw new CardError("REMOTE_WRITE_OFF", "hosted/remote writes are disabled unless authorized=true and confirm=true");
+    }
+    const rec = await import("./receipt.js");
+    if (resolved === "receipt_golden") {
+      const golden = await rec.goldenReceipt();
+      return { ok: true, op: resolved, h: golden.h, payload_hash: golden.payload_hash, receipt: golden, stored: false };
+    }
+    if (resolved === "cross_lattice_golden") {
+      const golden = await rec.goldenCrossPoint();
+      return { ok: true, op: resolved, h: golden.h, point: golden, stored: false };
+    }
+    if (resolved === "receipt_verify") {
+      const receipt = payload.receipt || payload;
+      const core = rec.receiptCore(receipt);
+      const h = await rec.receiptDigest(core);
+      if (h !== receipt.h) throw new CardError("HASH_FAIL", "fail-closed: receipt hash mismatch");
+      return { ok: true, op: resolved, h, stored: false };
+    }
+    if (resolved === "cross_lattice_verify") {
+      const point = payload.point || payload;
+      const h = await rec.crossDigest(point);
+      if (point.h && point.h !== h) throw new CardError("HASH_FAIL", "fail-closed: cross-lattice hash mismatch");
+      return { ok: true, op: resolved, h, stored: false };
+    }
+    if (resolved === "mesh_layer_list") {
+      const domains = ["CIV", "ECO", "AGR", "HLT", "SOC", "SAF", "TRN", "ENV", "AST", "BIO", "PSY", "INF", "INS", "PHY", "IND", "ARC"];
+      const layers = [];
+      for (const d of domains) {
+        for (let i = 1; i <= 8; i += 1) {
+          const id = `${d}-${String(i).padStart(2, "0")}`;
+          layers.push({ id, domain: d, enabled: false, status: id === "TRN-02" ? "HELD" : "ABSENT", live: false });
+        }
+      }
+      return { ok: true, op: resolved, n: layers.length, layers, stored: false, note: "Unknown or unlicensed layers stay ABSENT or HELD." };
+    }
+    if (resolved === "mesh_layer_status") {
+      const id = String(payload.layer_id || payload.id || "");
+      return { ok: true, op: resolved, layer: { id, enabled: false, status: id === "TRN-02" ? "HELD" : "ABSENT", live: false }, stored: false };
+    }
+    if (resolved === "history_event_list" || resolved === "history_verify") {
+      return { ok: true, op: resolved, cards: payload.observations || [], n: (payload.observations || []).length, stored: false, hosted_stateless: true };
+    }
+    if (resolved === "audit_engine") {
+      return { ok: true, op: resolved, engine: payload.engine, stored: false, hosted_stateless: true, note: "Run audit engines on the standalone package or pass a frozen synthetic finding." };
+    }
+    return { ok: true, op: resolved, stored: false, hosted_stateless: true, authorized: true, note: "Hosted /v1 remains stateless. Computed receipts are returned and not stored." };
+  }
   throw new CardError("UNKNOWN_OP", `unknown op ${op}`);
 }
 
@@ -1021,4 +1072,31 @@ export const LIVE_OPS = [
   "news_ingest",
   "news_pin",
   "news_open",
+  "history_source_stage",
+  "history_admit",
+  "history_refuse",
+  "history_event_list",
+  "history_retract",
+  "history_correct",
+  "history_verify",
+  "mesh_layer_list",
+  "mesh_layer_status",
+  "mesh_pattern_register",
+  "mesh_pattern_run",
+  "mesh_job_status",
+  "mesh_pattern_inspect",
+  "mesh_checkpoint",
+  "mesh_verify",
+  "mesh_export",
+  "mesh_import",
+  "receipt_verify",
+  "receipt_golden",
+  "cross_lattice_append",
+  "cross_lattice_verify",
+  "cross_lattice_export",
+  "cross_lattice_import",
+  "cross_lattice_golden",
+  "cross_lattice_sync",
+  "audit_engine",
+  "audit_run",
 ];

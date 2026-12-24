@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "4dm.cross_lattice.v1",
+  "type": "object",
+  "required": ["schema", "source_surface", "source_chain", "source_seq", "prev_cross", "recorded_at"],
+  "properties": {
+    "schema": {"const": "4dm.cross_lattice.v1"},
+    "source_surface": {"enum": ["standalone", "worker", "runtime"]},
+    "source_chain": {"enum": ["4dm-card-legacy", "4dm-receipt-v1", "azrt-dual-lattice-1.0"]}
+  }
+}

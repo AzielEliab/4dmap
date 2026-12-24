@@ -297,6 +297,10 @@ def _build_parser() -> MapParser:
             "  poison-refuse    Append a poison feature hash to the refuse set\n"
             "  neighbor-cite    Cite the Aziel Digital Library on a card\n"
             "  area             Estimate a shaded area. Not an exact point\n"
+            "  history          Stage, admit, list, or verify History Lock records\n"
+            "  mesh             List layers, run patterns, checkpoint, export, import\n"
+            "  cross-lattice    Append, verify, export, or import cross-lattice points\n"
+            "  audit            Run HA-01..HA-13 inspection engines on synthetic fixtures\n"
             "  server           Same as ui\n"
             "\n"
             "Examples:\n"
@@ -597,7 +601,170 @@ def _build_parser() -> MapParser:
     )
     p_nb.add_argument("--id", required=True, help="Card id")
     add_cards(p_nb)
+
+    p_hist = sub.add_parser(
+        "history",
+        parents=[json_flags],
+        help="Stage, admit, list, or verify History Lock records",
+        description="History Lock: stage source bytes, admit or refuse, list, verify.",
+    )
+    hist_sub = p_hist.add_subparsers(dest="history_cmd", metavar="<history-command>")
+    p_hs = hist_sub.add_parser("stage", parents=[json_flags], help="Stage source bytes")
+    p_hs.add_argument("--text", default=None, help="Source text")
+    p_hs.add_argument("--selector", default=None, help="Exact selector")
+    p_hs.add_argument("--rights", dest="rights_status", default="approved", help="Rights status")
+    p_hs.add_argument("--source-class", dest="source_class", default="first_hand")
+    p_hs.add_argument("--literal", default=None)
+    p_ha = hist_sub.add_parser("admit", parents=[json_flags], help="Admit a staged candidate")
+    p_ha.add_argument("--id", required=True, help="Candidate id")
+    p_ha.add_argument("--selector", default=None)
+    hist_sub.add_parser("list", parents=[json_flags], help="List admitted observations")
+    hist_sub.add_parser("verify", parents=[json_flags], help="Verify History Lock rails")
+    p_hr = hist_sub.add_parser("refuse", parents=[json_flags], help="Refuse a candidate")
+    p_hr.add_argument("--id", required=True)
+
+    p_mesh = sub.add_parser(
+        "mesh",
+        parents=[json_flags],
+        help="List layers, run patterns, checkpoint, export, import",
+        description="Pattern Mesh registry, jobs, checkpoints, export/import.",
+    )
+    mesh_sub = p_mesh.add_subparsers(dest="mesh_cmd", metavar="<mesh-command>")
+    mesh_sub.add_parser("layers", parents=[json_flags], help="List 128 layers")
+    p_ml = mesh_sub.add_parser("layer", parents=[json_flags], help="Layer status")
+    p_ml.add_argument("--id", required=True, help="Layer id such as CIV-01")
+    p_mr = mesh_sub.add_parser("register", parents=[json_flags], help="Register a pattern spec")
+    p_mr.add_argument("--spec", required=True, help="JSON pattern spec")
+    p_mrun = mesh_sub.add_parser("run", parents=[json_flags], help="Run a registered pattern")
+    p_mrun.add_argument("--spec-hash", dest="spec_hash", required=True)
+    p_ms = mesh_sub.add_parser("status", parents=[json_flags], help="Job status")
+    p_ms.add_argument("--job-id", dest="job_id", required=True)
+    mesh_sub.add_parser("checkpoint", parents=[json_flags], help="Emit a signed checkpoint")
+    mesh_sub.add_parser("export", parents=[json_flags], help="Export History Lock bundle")
+    p_mi = mesh_sub.add_parser("import", parents=[json_flags], help="Import History Lock bundle")
+    p_mi.add_argument("--bundle", required=True)
+    mesh_sub.add_parser("pattern", parents=[json_flags], help="List meta-pattern functions")
+
+    p_xl = sub.add_parser(
+        "cross-lattice",
+        parents=[json_flags],
+        help="Append, verify, export, or import cross-lattice points",
+    )
+    xl_sub = p_xl.add_subparsers(dest="xl_cmd", metavar="<cross-lattice-command>")
+    xl_sub.add_parser("golden", parents=[json_flags], help="Print the golden cross-lattice vector")
+    p_xv = xl_sub.add_parser("verify", parents=[json_flags], help="Verify a point or chain")
+    p_xv.add_argument("--bundle", default=None)
+    xl_sub.add_parser("export", parents=[json_flags], help="Export cross-lattice points")
+    p_xi = xl_sub.add_parser("import", parents=[json_flags], help="Import a cross-lattice bundle")
+    p_xi.add_argument("--bundle", required=True)
+    p_xs = xl_sub.add_parser("sync", parents=[json_flags], help="Preview FragGate sync; remote writes off by default")
+    p_xs.add_argument("--authorized", action="store_true")
+    p_xs.add_argument("--confirm", action="store_true")
+    p_xs.add_argument("--write", action="store_true", help="Request a remote write; still requires authorized and confirm")
+
+    p_audit = sub.add_parser("audit", parents=[json_flags], help="Run an HA-01..HA-13 engine")
+    p_audit.add_argument("--engine", required=True, help="HA-01 .. HA-13")
+    p_audit.add_argument("--payload", default="{}", help="JSON payload")
     return parser
+
+
+def _run_extension(args: argparse.Namespace, as_json: bool) -> int:
+    from .ops import dispatch
+
+    try:
+        if args.command == "history":
+            cmd = getattr(args, "history_cmd", None) or "list"
+            if cmd == "stage":
+                payload = {
+                    "text": args.text or args.literal or "",
+                    "selector": args.selector,
+                    "rights_status": args.rights_status,
+                    "source_class": args.source_class,
+                    "literal": args.literal or args.text,
+                }
+                result = dispatch("history_source_stage", payload)
+            elif cmd == "admit":
+                result = dispatch("history_admit", {"candidate_id": args.id, "selector": args.selector, "rights_status": "approved"})
+            elif cmd == "refuse":
+                result = dispatch("history_refuse", {"candidate_id": args.id})
+            elif cmd == "verify":
+                result = dispatch("history_verify", {})
+            else:
+                result = dispatch("history_event_list", {})
+        elif args.command == "mesh":
+            cmd = getattr(args, "mesh_cmd", None) or "layers"
+            if cmd in {"layers", "pattern"}:
+                result = dispatch("mesh_layer_list", {})
+            elif cmd == "layer":
+                result = dispatch("mesh_layer_status", {"layer_id": args.id})
+            elif cmd == "register":
+                result = dispatch("mesh_pattern_register", {"spec": json.loads(args.spec)})
+            elif cmd == "run":
+                result = dispatch("mesh_pattern_run", {"spec_hash": args.spec_hash, "cas": False})
+            elif cmd == "status":
+                result = dispatch("mesh_job_status", {"job_id": args.job_id})
+            elif cmd == "checkpoint":
+                result = dispatch("mesh_checkpoint", {})
+            elif cmd == "export":
+                result = dispatch("mesh_export", {})
+            elif cmd == "import":
+                bundle = json.loads(Path(args.bundle).read_text(encoding="utf-8"))
+                result = dispatch("mesh_import", {"bundle": bundle})
+            else:
+                raise CliUsage("Unknown mesh command. Try: 4dmap mesh layers")
+        elif args.command == "cross-lattice":
+            cmd = getattr(args, "xl_cmd", None) or "golden"
+            if cmd == "golden":
+                result = dispatch("cross_lattice_golden", {})
+            elif cmd == "verify":
+                if args.bundle:
+                    raw = Path(args.bundle).read_text(encoding="utf-8")
+                    result = dispatch("cross_lattice_verify", {"points": json.loads(raw).get("points") if raw.strip().startswith("{") else None, "bundle": raw})
+                    if result.get("ok") is not True:
+                        from .cross_lattice import import_bundle, verify_cross_chain
+
+                        result = {"ok": True, **verify_cross_chain(import_bundle(raw))}
+                else:
+                    result = dispatch("cross_lattice_golden", {})
+                    result = dispatch("cross_lattice_verify", result["point"])
+            elif cmd == "export":
+                result = dispatch("cross_lattice_export", {})
+            elif cmd == "import":
+                raw = Path(args.bundle).read_text(encoding="utf-8")
+                result = dispatch("cross_lattice_import", {"bundle": raw})
+            elif cmd == "sync":
+                result = dispatch(
+                    "cross_lattice_sync",
+                    {
+                        "authorized": bool(args.authorized),
+                        "confirm": bool(args.confirm),
+                        "dry_run": not bool(args.write),
+                    },
+                )
+            else:
+                raise CliUsage("Unknown cross-lattice command. Try: 4dmap cross-lattice golden")
+        else:
+            payload = json.loads(args.payload)
+            payload["engine"] = args.engine
+            result = dispatch("audit_engine", payload)
+        output = getattr(args, "output", None)
+        if output:
+            return _emit(result, output, True, args.command)
+        if as_json or args.command != "history":
+            return _emit(result, None, True if as_json or args.command != "history" else as_json, args.command)
+        return _emit(result, None, as_json, args.command)
+    except CliUsage as err:
+        print(err.message, file=sys.stderr)
+        return 2
+    except CardError as err:
+        if as_json:
+            print(json.dumps(err.as_dict(), indent=2))
+        else:
+            print(_refuse_text(err), file=sys.stderr, end="")
+        return 2
+    except json.JSONDecodeError as err:
+        print(f"JSON payload is not valid: {err}", file=sys.stderr)
+        return 2
 
 
 def _refuse_text(err: CardError) -> str:
@@ -664,6 +831,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 1
         return 0
+
+    if args.command in {"history", "mesh", "cross-lattice", "audit"}:
+        return _run_extension(args, as_json)
 
     if args.command == "shadow":
         from .shadowlinks import load_shadow_links, shadow_text

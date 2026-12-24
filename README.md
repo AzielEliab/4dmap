@@ -84,6 +84,9 @@ Open http://127.0.0.1:8844. No CDN, no telemetry.
 4dmap pin --json --t 2026-09-10T00:00:00Z --src synthetic
 4dmap doctor
 4dmap shadow
+4dmap history list --json
+4dmap mesh layers --json
+4dmap cross-lattice golden --json
 ```
 
 A person gets a short summary. `--json` prints the machine object. `-o` still writes that object to a file. Advanced commands stay available; `4dmap --help` lists them after the common ones. `4dmap shadow` reads the ShadowLock link file.
