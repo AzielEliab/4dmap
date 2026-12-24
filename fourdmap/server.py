@@ -334,7 +334,13 @@ host: str = LOOPBACK, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
                 cards = body.get("cards") if explicit else load_cards()
                 if cards is None:
                     cards = []
-                result = dispatch(op, body.get("payload") or body, cards)
+                payload = body.get("payload") or body
+                if str(op).startswith("azconsequence_"):
+                    from .azconsequence import durable_run
+
+                    result = durable_run(op, payload, cards)
+                else:
+                    result = dispatch(op, payload, cards)
                 if not explicit:
                     merged = list(cards)
                     seen = {card.get("h") for card in merged}

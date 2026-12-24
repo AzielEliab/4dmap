@@ -16,14 +16,18 @@ Author: Aziel Eliab only.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
+import ipaddress
 import json
 import math
 import os
 import re
+import tempfile
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from .card import CardError, scan_identity, scan_intent, verify_card
 from .scope import AUTHOR, GENESIS_PREV
@@ -71,6 +75,40 @@ _SCENARIO_OPTIONAL = frozenset({"range", "feasible"})
 _LAT_KEYS = ("lat", "latitude")
 _LON_KEYS = ("lon", "lng", "longitude")
 
+MAX_DEPTH = 32
+MAX_CASE_ID = 128
+MAX_SCENARIOS = 64
+MAX_GAPS = 64
+MAX_GAP_LEN = 512
+MAX_SOURCE_REFS = 256
+MAX_LABEL = 240
+MAX_JSON_BYTES = 65536
+WRITE_OPS = frozenset({"azconsequence_ingest", "azconsequence_import"})
+CROSS_REQUIRED = (
+    "schema",
+    "pattern_schema",
+    "chain",
+    "pattern_h",
+    "pattern_prev",
+    "pattern_seq",
+    "case_id",
+    "receipt_hash",
+    "link_kind",
+    "baseline_promotion",
+    "personal",
+    "public_info",
+    "plane",
+    "lattice_tip",
+    "h",
+)
+CROSS_ALLOWED = frozenset(CROSS_REQUIRED) | {"author"}
+
+_EMAIL_RE = re.compile(r"[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}", re.I)
+_PHONE_RE = re.compile(r"(?<!\w)(?:\+?\d[\d\-\s().]{8,}\d)(?!\w)")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+_IPV6_RE = re.compile(r"\b(?:[A-F0-9]{1,4}:){2,7}[A-F0-9]{1,4}\b", re.I)
+
 _CHAIN: list[dict[str, Any]] = []
 
 
@@ -84,6 +122,70 @@ def chain_path() -> Path:
     if override:
         return Path(override).expanduser()
     return Path.home() / ".4dmap" / "azconsequence-chain.json"
+
+
+def lock_path() -> Path:
+    target = chain_path()
+    return target.with_name(target.name + ".lock")
+
+
+@contextmanager
+def chain_file_lock(*, exclusive: bool = True) -> Iterator[None]:
+    path = lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(path, "a+", encoding="utf-8")
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        yield
+    finally:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        handle.close()
+
+
+def _cap_depth(depth: int) -> None:
+    if depth > MAX_DEPTH:
+        _refuse("AZC-DEPTH", f"nesting deeper than {MAX_DEPTH} is refused")
+
+
+def _looks_like_ip(token: str) -> bool:
+    try:
+        ipaddress.ip_address(token)
+        return True
+    except ValueError:
+        return False
+
+
+def _scan_pii_text(text: str, label: str) -> None:
+    if _EMAIL_RE.search(text):
+        _refuse("AZC-PII", f"{label} contains an email address")
+    for match in _PHONE_RE.findall(text):
+        token = match.strip()
+        digits = re.sub(r"\D", "", token)
+        if len(digits) >= 10 and not _DATE_RE.match(token):
+            _refuse("AZC-PII", f"{label} contains a phone number")
+    for match in _IPV4_RE.findall(text):
+        if _looks_like_ip(match):
+            _refuse("AZC-PII", f"{label} contains an IP address")
+    for match in _IPV6_RE.findall(text):
+        if _looks_like_ip(match):
+            _refuse("AZC-PII", f"{label} contains an IP address")
+
+
+def _scan_pii(value: Any, label: str, depth: int = 0) -> None:
+    _cap_depth(depth)
+    if isinstance(value, dict):
+        if "personal" in value and value.get("personal") not in (False, None):
+            _refuse("AZC-PII", f"{label} contains a nested personal flag")
+        for key, inner in value.items():
+            _scan_pii_text(str(key), label)
+            _scan_pii(inner, label, depth + 1)
+        return
+    if isinstance(value, list):
+        for inner in value:
+            _scan_pii(inner, label, depth + 1)
+        return
+    if isinstance(value, str):
+        _scan_pii_text(value, label)
 
 
 def _refuse(code: str, message: str) -> None:
@@ -215,8 +317,9 @@ def _jcs_string(value: str) -> str:
     return "".join(out)
 
 
-def jcs_canonicalize(value: Any) -> str:
+def jcs_canonicalize(value: Any, _depth: int = 0) -> str:
     """RFC 8785 JCS. Rejects NaN, Infinity, duplicate keys, and unsupported types."""
+    _cap_depth(_depth)
     if value is None:
         return "null"
     if value is True:
@@ -230,7 +333,7 @@ def jcs_canonicalize(value: Any) -> str:
     if isinstance(value, (int, float)):
         return _es6_number(value)
     if isinstance(value, list):
-        return "[" + ",".join(jcs_canonicalize(item) for item in value) + "]"
+        return "[" + ",".join(jcs_canonicalize(item, _depth + 1) for item in value) + "]"
     if isinstance(value, dict):
         keys = list(value)
         if any(not isinstance(key, str) for key in keys):
@@ -239,7 +342,7 @@ def jcs_canonicalize(value: Any) -> str:
             _refuse("AZC-DUP-KEY", "duplicate JSON keys are refused")
         parts = []
         for key in sorted(keys, key=_utf16_key):
-            parts.append(_jcs_string(key) + ":" + jcs_canonicalize(value[key]))
+            parts.append(_jcs_string(key) + ":" + jcs_canonicalize(value[key], _depth + 1))
         return "{" + ",".join(parts) + "}"
     _refuse("AZC-JCS", f"unsupported JCS type {type(value).__name__}")
     raise AssertionError("unreachable")
@@ -259,9 +362,12 @@ def _reject_constant(name: str) -> None:
 
 
 def parse_json(text: str) -> Any:
+    raw = text if isinstance(text, str) else ""
+    if len(raw.encode("utf-8")) > MAX_JSON_BYTES:
+        _refuse("AZC-SIZE", f"pattern-chain JSON exceeds {MAX_JSON_BYTES} bytes")
     try:
         return json.loads(
-            text,
+            raw,
             object_pairs_hook=_pairs_no_duplicates,
             parse_constant=_reject_constant,
         )
@@ -306,13 +412,14 @@ def _coord_pair(region: dict[str, Any]) -> tuple[float, float] | None:
     return lat, lon
 
 
-def _walk_coords(value: Any) -> None:
+def _walk_coords(value: Any, depth: int = 0) -> None:
+    _cap_depth(depth)
     if isinstance(value, dict):
         pair = _coord_pair(value)
         if pair is not None and pair[0] == 0.0 and pair[1] == 0.0:
             _refuse("AZC-SPATIAL", "fabricated 0,0 coordinates are refused; unknown stays null")
         for inner in value.values():
-            _walk_coords(inner)
+            _walk_coords(inner, depth + 1)
         return
     if isinstance(value, list):
         if (
@@ -325,7 +432,7 @@ def _walk_coords(value: Any) -> None:
                 _refuse("AZC-SPATIAL", "fabricated 0,0 coordinates are refused; unknown stays null")
         for inner in value:
             if isinstance(inner, (dict, list)):
-                _walk_coords(inner)
+                _walk_coords(inner, depth + 1)
             elif isinstance(inner, float) and not math.isfinite(inner):
                 _refuse("AZC-NAN", "spatial coordinate is not finite")
 
@@ -337,6 +444,7 @@ def _spatial_region(value: Any) -> dict[str, Any] | None:
         _refuse("AZC-SPATIAL", "spatial_region must be an object or null")
     scan_identity(value)
     scan_intent(value)
+    _scan_pii(value, "spatial_region")
     _walk_coords(value)
     jcs_canonicalize(value)
     return value
@@ -393,6 +501,8 @@ def _range_value(value: Any) -> Any:
 def _scenarios(value: Any) -> list[dict[str, Any]]:
     if not isinstance(value, list):
         _refuse("AZC-SCENARIO", "top_scenarios must be a list")
+    if len(value) > MAX_SCENARIOS:
+        _refuse("AZC-SIZE", f"top_scenarios exceeds {MAX_SCENARIOS} entries")
     out = []
     for index, row in enumerate(value):
         if not isinstance(row, dict):
@@ -409,6 +519,8 @@ def _scenarios(value: Any) -> list[dict[str, Any]]:
             _refuse("AZC-SCENARIO", "scenario id must be a non-empty string")
         if not isinstance(label, str) or not label.strip():
             _refuse("AZC-SCENARIO", "scenario label must be a non-empty string")
+        if len(ident) > MAX_LABEL or len(label) > MAX_LABEL:
+            _refuse("AZC-SIZE", "scenario id and label must stay within length caps")
         posterior = _finite_number(row["posterior"], "posterior")
         if posterior < 0.0 or posterior > 1.0:
             _refuse("AZC-SCENARIO", "posterior must be inside [0, 1]")
@@ -428,6 +540,11 @@ def _scenarios(value: Any) -> list[dict[str, Any]]:
 def _string_list(value: Any, label: str) -> list[str]:
     if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
         _refuse("AZC-FIELD", f"{label} must be a list of strings")
+    if len(value) > MAX_GAPS:
+        _refuse("AZC-SIZE", f"{label} exceeds {MAX_GAPS} entries")
+    for item in value:
+        if len(item) > MAX_GAP_LEN:
+            _refuse("AZC-SIZE", f"{label} entries must stay within {MAX_GAP_LEN} characters")
     return list(value)
 
 
@@ -436,6 +553,8 @@ def _source_refs(value: Any) -> list[str]:
         return []
     if not isinstance(value, list):
         _refuse("AZC-REFS", "source_refs must be a list of 64-hex hashes")
+    if len(value) > MAX_SOURCE_REFS:
+        _refuse("AZC-SIZE", f"source_refs exceeds {MAX_SOURCE_REFS} entries")
     refs = []
     for item in value:
         refs.append(_hex64(item, "source_refs"))
@@ -453,7 +572,9 @@ def validate_envelope(payload: dict[str, Any]) -> dict[str, Any]:
         _refuse("AZC-FIELD", f"missing envelope fields: {missing}")
     if payload.get("plane") not in (None, "", PLANE_C, "plane C", "Plane C"):
         _refuse("AZC-PROMOTE", "azconsequence scenario links stay on Plane C")
-    if payload.get("baseline") is True or payload.get("promoted_to_plane_a") is True:
+    if "baseline" in payload and payload.get("baseline") is not False:
+        _refuse("AZC-PROMOTE", "azconsequence scenario links are never promoted to Plane A")
+    if "promoted_to_plane_a" in payload and payload.get("promoted_to_plane_a") is not False:
         _refuse("AZC-PROMOTE", "azconsequence scenario links are never promoted to Plane A")
     if payload.get("schema") != SCHEMA:
         _refuse("AZC-SCHEMA", f"schema must be {SCHEMA}")
@@ -465,8 +586,11 @@ def validate_envelope(payload: dict[str, Any]) -> dict[str, Any]:
     _literal_bool(payload, "personal", False)
     _literal_bool(payload, "public_info", True)
     case_id = _require_str(payload, "case_id")
+    if len(case_id) > MAX_CASE_ID:
+        _refuse("AZC-SIZE", f"case_id must stay within {MAX_CASE_ID} characters")
     scan_identity(case_id)
     scan_intent(case_id)
+    _scan_pii(case_id, "case_id")
     receipt_hash = _hex64(payload.get("receipt_hash"), "receipt_hash")
     prev = _hex64(payload.get("prev"), "prev")
     seq = payload.get("seq")
@@ -482,6 +606,7 @@ def validate_envelope(payload: dict[str, Any]) -> dict[str, Any]:
     for gap in gaps:
         scan_identity(gap)
         scan_intent(gap)
+        _scan_pii(gap, "evidence_gaps")
     refs = _source_refs(payload.get("source_refs") if "source_refs" in payload else [])
     core = {
         "schema": SCHEMA,
@@ -610,26 +735,16 @@ def emit_cross_lattice(
     return point
 
 
-def verify_cross_lattice(point: dict[str, Any]) -> dict[str, Any]:
+def verify_cross_lattice(
+    point: dict[str, Any],
+    chain: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     if not isinstance(point, dict):
         _refuse("AZC-CROSS", "cross-lattice point must be an object")
-    required = (
-        "schema",
-        "pattern_schema",
-        "chain",
-        "pattern_h",
-        "pattern_prev",
-        "pattern_seq",
-        "case_id",
-        "receipt_hash",
-        "link_kind",
-        "baseline_promotion",
-        "personal",
-        "public_info",
-        "plane",
-        "lattice_tip",
-        "h",
-    )
+    extra = set(point) - CROSS_ALLOWED
+    if extra:
+        _refuse("AZC-CROSS", f"cross-lattice point has unsupported keys: {sorted(extra)}")
+    required = CROSS_REQUIRED
     missing = [key for key in required if key not in point]
     if missing:
         _refuse("AZC-CROSS", f"cross-lattice point missing {missing}")
@@ -648,6 +763,10 @@ def verify_cross_lattice(point: dict[str, Any]) -> dict[str, Any]:
     digest = domain_hash(CROSS_DOMAIN, core)
     if point.get("h") != digest:
         _refuse("HASH_FAIL", "fail-closed: cross-lattice hash mismatch")
+    if chain is not None:
+        wanted = _hex64(point.get("pattern_h"), "pattern_h")
+        if not any(isinstance(row, dict) and row.get("h") == wanted for row in chain):
+            _refuse("AZC-CROSS", "pattern_h is not a member of the azconsequence chain")
     return {"ok": True, "h": digest, "plane": PLANE_C, "baseline_promotion": False}
 
 
@@ -689,15 +808,32 @@ def load_chain_file(path: Path | None = None) -> list[dict[str, Any]]:
 def save_chain_file(chain: list[dict[str, Any]], path: Path | None = None) -> Path:
     target = path or chain_path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    body = _export_chain(chain)
-    target.write_text(json.dumps(body, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    body = json.dumps(_export_chain(chain), indent=2, ensure_ascii=False) + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=".azconsequence-", suffix=".tmp", dir=str(target.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(body)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, target)
+        dir_fd = os.open(str(target.parent), os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
     return target
 
 
 def _flags() -> dict[str, Any]:
     return {
         "standalone": True,
-        "runtime_cross_verify": True,
+        "runtime_cross_verify": False,
         "public_write_endpoint": False,
         "second_door": False,
         "door": "fraggate",
@@ -782,6 +918,12 @@ def import_chain_op(payload: dict[str, Any], cards: list[dict[str, Any]] | None 
         _refuse("AZC-JSON", "import needs a pattern-chain bundle")
     loaded = [validate_envelope(row) for row in entries]
     verify_pattern_chain(loaded)
+    existing = list(_CHAIN)
+    if len(existing) > len(loaded) or any(existing[i]["h"] != loaded[i]["h"] for i in range(len(existing))):
+        _refuse(
+            "AZC-IMPORT-ROLLBACK",
+            "import refused: stored Plane C entries must be an exact prefix of the imported chain",
+        )
     _CHAIN.clear()
     _CHAIN.extend(loaded)
     _assert_cards_unchanged(cards, snap)
@@ -809,7 +951,8 @@ def status_op(payload: dict[str, Any], cards: list[dict[str, Any]] | None = None
 def cross_op(payload: dict[str, Any], cards: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     snap = _snapshot_cards(cards)
     if isinstance(payload.get("point"), dict):
-        checked = verify_cross_lattice(payload["point"])
+        chain, _explicit = _chain_from(payload)
+        checked = verify_cross_lattice(payload["point"], chain)
         _assert_cards_unchanged(cards, snap)
         return {"ok": True, "op": "azconsequence_cross", "verified": True, **checked, **_flags()}
     chain, _explicit = _chain_from(payload)
@@ -825,7 +968,7 @@ def cross_op(payload: dict[str, Any], cards: list[dict[str, Any]] | None = None)
     if lattice_tip in (None, "") and cards:
         lattice_tip = cards[-1].get("h")
     point = emit_cross_lattice(entry, lattice_tip=lattice_tip)
-    verify_cross_lattice(point)
+    verify_cross_lattice(point, chain)
     _assert_cards_unchanged(cards, snap)
     return {"ok": True, "op": "azconsequence_cross", "point": point, "h": point["h"], **_flags()}
 
@@ -835,7 +978,10 @@ def run_azconsequence(
     payload: dict[str, Any] | None = None,
     cards: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    payload = payload or {}
+    if payload is None:
+        payload = {}
+    if not isinstance(payload, dict):
+        _refuse("AZC-FIELD", "pattern-chain payload must be an object")
     if op == "azconsequence_ingest":
         return ingest_entry(payload, cards)
     if op == "azconsequence_verify":
@@ -849,3 +995,25 @@ def run_azconsequence(
     if op == "azconsequence_cross":
         return cross_op(payload, cards)
     raise CardError("UNKNOWN_OP", f"unknown op {op}")
+
+
+def hydrate_stored_chain() -> list[dict[str, Any]]:
+    stored = load_chain_file()
+    reset_azconsequence_chain()
+    _CHAIN.extend(stored)
+    return list(_CHAIN)
+
+
+def durable_run(
+    op: str,
+    payload: dict[str, Any] | None = None,
+    cards: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    write = op in WRITE_OPS
+    with chain_file_lock(exclusive=write):
+        hydrate_stored_chain()
+        result = run_azconsequence(op, payload, cards)
+        if write:
+            save_chain_file(list(_CHAIN))
+            result["chain_file"] = str(chain_path())
+        return result

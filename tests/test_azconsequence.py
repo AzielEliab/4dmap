@@ -149,6 +149,7 @@ def test_valid_genesis_and_chained_ingest() -> None:
     assert first["personal"] is False
     assert first["public_info"] is True
     assert first["public_write_endpoint"] is False
+    assert first["runtime_cross_verify"] is False
     second = dispatch("azconsequence_ingest", _next(first["entry"]))
     assert second["ok"] is True
     assert second["seq"] == "1"
@@ -309,3 +310,296 @@ def test_cli_ingest_export_import(tmp_path: Path, monkeypatch, capsys) -> None:
     imported = json.loads(capsys.readouterr().out)
     assert imported["n"] == 1
     assert imported["tip"] == GOLDEN_HASH
+
+
+def _write_envelope(path: Path, row: dict) -> Path:
+    path.write_text(json.dumps(row), encoding="utf-8")
+    return path
+
+
+def _cli_env(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
+    chain_file = tmp_path / "azc-chain.json"
+    lattice = tmp_path / "lattice.json"
+    monkeypatch.setenv("FOURDMAP_AZCONSEQUENCE", str(chain_file))
+    monkeypatch.setenv("FOURDMAP_LATTICE", str(lattice))
+    return chain_file, lattice
+
+
+def test_import_refuses_rollback_in_process() -> None:
+    first = dispatch("azconsequence_ingest", GOLDEN_GENESIS)
+    second = dispatch("azconsequence_ingest", _next(first["entry"]))
+    exported = dispatch("azconsequence_export", {})
+    other = deepcopy(GOLDEN_GENESIS)
+    other["case_id"] = "other-case"
+    for bundle in ({"entries": []}, {"entries": exported["entries"][:1]}, {"entries": [other]}):
+        try:
+            dispatch("azconsequence_import", {"bundle": bundle})
+            raise AssertionError("rollback import accepted")
+        except CardError as err:
+            assert err.code == "AZC-IMPORT-ROLLBACK"
+    status = dispatch("azconsequence_status", {})
+    assert status["n"] == 2
+    assert status["tip"] == second["h"]
+    third_src = _next(second["entry"])
+    third_src["receipt_hash"] = "33" * 32
+    third_src["recorded_at"] = "2026-12-23T00:02:00Z"
+    third = dispatch("azconsequence_ingest", third_src)
+    extended = dispatch("azconsequence_export", {})
+    reset_azconsequence_chain()
+    dispatch("azconsequence_import", {"bundle": {"entries": exported["entries"]}})
+    grown = dispatch("azconsequence_import", {"bundle": extended})
+    assert grown["n"] == 3
+    assert grown["tip"] == third["h"]
+
+
+def test_cli_import_refuses_rollback(tmp_path: Path, monkeypatch, capsys) -> None:
+    chain_file, _lattice = _cli_env(tmp_path, monkeypatch)
+    genesis = _write_envelope(tmp_path / "g.json", GOLDEN_GENESIS)
+    assert main(["azconsequence-ingest", "--json", "--envelope", str(genesis)]) == 0
+    first = json.loads(capsys.readouterr().out)
+    nxt = _write_envelope(tmp_path / "n.json", _next(first["entry"]))
+    assert main(["azconsequence-ingest", "--json", "--envelope", str(nxt)]) == 0
+    second = json.loads(capsys.readouterr().out)
+    before = chain_file.read_text(encoding="utf-8")
+    empty = tmp_path / "empty.json"
+    empty.write_text(json.dumps({"entries": []}), encoding="utf-8")
+    assert main(["azconsequence-import", "--json", "--bundle", str(empty)]) == 2
+    refused = json.loads(capsys.readouterr().out)
+    assert refused["code"] == "AZC-IMPORT-ROLLBACK"
+    shorter = tmp_path / "shorter.json"
+    shorter.write_text(json.dumps({"entries": [first["entry"]]}), encoding="utf-8")
+    assert main(["azconsequence-import", "--json", "--bundle", str(shorter)]) == 2
+    assert json.loads(capsys.readouterr().out)["code"] == "AZC-IMPORT-ROLLBACK"
+    divergent = tmp_path / "divergent.json"
+    other = deepcopy(GOLDEN_GENESIS)
+    other["case_id"] = "other-case"
+    divergent.write_text(json.dumps({"entries": [other]}), encoding="utf-8")
+    assert main(["azconsequence-import", "--json", "--bundle", str(divergent)]) == 2
+    assert json.loads(capsys.readouterr().out)["code"] == "AZC-IMPORT-ROLLBACK"
+    assert chain_file.read_text(encoding="utf-8") == before
+    third_row = _next(second["entry"])
+    third_row["receipt_hash"] = "33" * 32
+    third_row["recorded_at"] = "2026-12-23T00:02:00Z"
+    third_env = _write_envelope(tmp_path / "t.json", third_row)
+    assert main(["azconsequence-ingest", "--json", "--envelope", str(third_env)]) == 0
+    capsys.readouterr()
+    exported = tmp_path / "full.json"
+    assert main(["azconsequence-export", "--json", "-o", str(exported)]) == 0
+    prefix = tmp_path / "prefix.json"
+    prefix.write_text(json.dumps({"entries": [first["entry"], second["entry"]]}), encoding="utf-8")
+    # Re-importing the current stored prefix of itself is allowed only as equal/extension.
+    # A shorter prefix of a now-longer chain is still a rollback.
+    assert main(["azconsequence-import", "--json", "--bundle", str(prefix)]) == 2
+    capsys.readouterr()
+    assert main(["azconsequence-import", "--json", "--bundle", str(exported)]) == 0
+    imported = json.loads(capsys.readouterr().out)
+    assert imported["n"] == 3
+
+
+def test_loopback_import_refuses_rollback(tmp_path: Path, monkeypatch) -> None:
+    import threading
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+
+    from fourdmap.server import make_server
+
+    _cli_env(tmp_path, monkeypatch)
+    httpd = make_server(port=0)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    port = httpd.server_address[1]
+
+    def post(op: str, payload: dict) -> tuple[int, dict]:
+        body = json.dumps({"payload": payload}).encode("utf-8")
+        req = Request(
+            f"http://127.0.0.1:{port}/v1/{op}",
+            data=body,
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urlopen(req) as response:
+                return response.status, json.loads(response.read().decode("utf-8"))
+        except HTTPError as err:
+            return err.code, json.loads(err.read().decode("utf-8"))
+
+    try:
+        status, first = post("azconsequence_ingest", GOLDEN_GENESIS)
+        assert status == 200
+        status, second = post("azconsequence_ingest", _next(first["entry"]))
+        assert status == 200
+        other = deepcopy(GOLDEN_GENESIS)
+        other["case_id"] = "other-case"
+        for bundle in (
+            {"entries": []},
+            {"entries": [first["entry"]]},
+            {"entries": [other]},
+        ):
+            code, body = post("azconsequence_import", {"bundle": bundle})
+            assert code == 400
+            assert body["code"] == "AZC-IMPORT-ROLLBACK"
+        code, status_body = post("azconsequence_status", {})
+        assert code == 200
+        assert status_body["n"] == 2
+        third_row = _next(second["entry"])
+        third_row["receipt_hash"] = "33" * 32
+        third_row["recorded_at"] = "2026-12-23T00:02:00Z"
+        code, third = post("azconsequence_ingest", third_row)
+        assert code == 200
+        code, exported = post("azconsequence_export", {})
+        assert exported["n"] == 3
+        code, again = post("azconsequence_import", {"bundle": exported})
+        assert code == 200
+        assert again["n"] == 3
+        assert again["tip"] == third["h"]
+    finally:
+        httpd.shutdown()
+        thread.join(timeout=2)
+
+
+def test_concurrent_cli_ingests_keep_every_entry(tmp_path: Path) -> None:
+    import os
+    import subprocess
+    import sys
+
+    chain_file = tmp_path / "azc-chain.json"
+    lattice = tmp_path / "lattice.json"
+    env = os.environ.copy()
+    env["FOURDMAP_AZCONSEQUENCE"] = str(chain_file)
+    env["FOURDMAP_LATTICE"] = str(lattice)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+    workers = 4
+    script = tmp_path / "ingest_worker.py"
+    script.write_text(
+        "\n".join(
+            [
+                "import json, sys, time",
+                "from copy import deepcopy",
+                "from pathlib import Path",
+                "from fourdmap.cli import main",
+                "from fourdmap.azconsequence import parse_json",
+                f"genesis = json.loads({json.dumps(json.dumps(GOLDEN_GENESIS))})",
+                "worker = sys.argv[1]",
+                "envelope = Path(sys.argv[2])",
+                "for _ in range(40):",
+                "    export_path = envelope.with_suffix('.export.json')",
+                "    rc = main(['azconsequence-export', '--json', '-o', str(export_path)])",
+                "    if rc != 0:",
+                "        time.sleep(0.05)",
+                "        continue",
+                "    exported = parse_json(export_path.read_text(encoding='utf-8'))",
+                "    entries = exported.get('entries') or []",
+                "    row = deepcopy(genesis)",
+                "    if entries:",
+                "        tip = entries[-1]",
+                "        row['seq'] = str(int(tip['seq']) + 1)",
+                "        row['prev'] = tip['h']",
+                "        row['receipt_hash'] = (worker.encode().hex() + '00' * 32)[:64]",
+                "        row['recorded_at'] = '2026-12-23T00:01:00Z'",
+                "        row['case_id'] = 'synthetic-hvac-training'",
+                "    envelope.write_text(json.dumps(row), encoding='utf-8')",
+                "    rc = main(['azconsequence-ingest', '--json', '--envelope', str(envelope)])",
+                "    if rc == 0:",
+                "        raise SystemExit(0)",
+                "    time.sleep(0.05)",
+                "raise SystemExit(2)",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    procs = [
+        subprocess.Popen(
+            [sys.executable, str(script), f"{index:02x}", str(tmp_path / f"env-{index}.json")],
+            env=env,
+            cwd=str(Path(__file__).resolve().parents[1]),
+        )
+        for index in range(workers)
+    ]
+    codes = [proc.wait(timeout=30) for proc in procs]
+    assert codes == [0] * workers
+    stored = json.loads(chain_file.read_text(encoding="utf-8"))
+    assert stored["n"] == workers
+    seqs = [row["seq"] for row in stored["entries"]]
+    assert seqs == [str(i) for i in range(workers)]
+    from fourdmap.azconsequence import verify_pattern_chain
+
+    checked = verify_pattern_chain(stored["entries"])
+    assert checked["verified"] == workers
+
+
+def test_pii_patterns_refuse() -> None:
+    email = deepcopy(GOLDEN_GENESIS)
+    email["case_id"] = "case-owner@example.com"
+    _refuses(email, "AZC-PII")
+    phone = deepcopy(GOLDEN_GENESIS)
+    phone["evidence_gaps"] = ["call +1 202-555-0148 for the missing log"]
+    _refuses(phone, "AZC-PII")
+    ip = deepcopy(GOLDEN_GENESIS)
+    ip["spatial_region"] = {"place": "sensor 203.0.113.10"}
+    _refuses(ip, "AZC-PII")
+    nested = deepcopy(GOLDEN_GENESIS)
+    nested["spatial_region"] = {"note": "public region", "meta": {"personal": True}}
+    _refuses(nested, "AZC-PII")
+
+
+def test_depth_and_size_caps_refuse() -> None:
+    nested: dict = {"leaf": "ok"}
+    cursor = nested
+    for _ in range(40):
+        nxt = {"child": cursor}
+        cursor = nxt
+    deep = deepcopy(GOLDEN_GENESIS)
+    deep["spatial_region"] = cursor
+    _refuses(deep, "AZC-DEPTH")
+    long_id = deepcopy(GOLDEN_GENESIS)
+    long_id["case_id"] = "c" * 200
+    _refuses(long_id, "AZC-SIZE")
+    many = deepcopy(GOLDEN_GENESIS)
+    many["top_scenarios"] = [
+        {"id": f"s{i}", "label": f"s{i}", "posterior": 0.0} for i in range(65)
+    ]
+    _refuses(many, "AZC-SIZE")
+    gaps = deepcopy(GOLDEN_GENESIS)
+    gaps["evidence_gaps"] = [f"gap-{i}" for i in range(65)]
+    _refuses(gaps, "AZC-SIZE")
+    try:
+        jcs_canonicalize(cursor)
+        raise AssertionError("deep JCS accepted")
+    except CardError as err:
+        assert err.code == "AZC-DEPTH"
+
+
+def test_payload_must_be_object() -> None:
+    from fourdmap.azconsequence import run_azconsequence
+
+    try:
+        run_azconsequence("azconsequence_status", ["not", "an", "object"])  # type: ignore[arg-type]
+        raise AssertionError("non-dict payload accepted")
+    except CardError as err:
+        assert err.code == "AZC-FIELD"
+
+
+def test_cross_lattice_rejects_extra_keys_and_unknown_membership() -> None:
+    first = dispatch("azconsequence_ingest", GOLDEN_GENESIS)
+    point = emit_cross_lattice(first["entry"])
+    extra = dict(point)
+    extra["note"] = "nope"
+    try:
+        verify_cross_lattice(extra)
+        raise AssertionError("extra key accepted")
+    except CardError as err:
+        assert err.code == "AZC-CROSS"
+    reset_azconsequence_chain()
+    try:
+        dispatch("azconsequence_cross", {"point": point})
+        raise AssertionError("missing chain membership accepted")
+    except CardError as err:
+        assert err.code == "AZC-CROSS"
+
+
+def test_truthy_baseline_annotation_refuses() -> None:
+    for value in ("true", 1, True, "yes"):
+        bad = deepcopy(GOLDEN_GENESIS)
+        bad["baseline"] = value
+        _refuses(bad, "AZC-PROMOTE")
+

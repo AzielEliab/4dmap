@@ -654,22 +654,12 @@ def _build_parser() -> MapParser:
 
 
 def _azconsequence_cli(args: argparse.Namespace, as_json: bool) -> int:
-    from .azconsequence import (
-        load_chain_file,
-        parse_json,
-        reset_azconsequence_chain,
-        run_azconsequence,
-        save_chain_file,
-    )
+    from .azconsequence import durable_run, parse_json
     from .chainfile import load_cards
 
     command = str(args.command)
     op = command.replace("-", "_")
     try:
-        stored = load_chain_file()
-        reset_azconsequence_chain()
-        if stored:
-            run_azconsequence("azconsequence_import", {"entries": stored})
         payload: dict = {}
         if command == "azconsequence-ingest":
             payload = {"envelope": parse_json(Path(args.envelope).read_text(encoding="utf-8"))}
@@ -681,11 +671,7 @@ def _azconsequence_cli(args: argparse.Namespace, as_json: bool) -> int:
         elif command == "azconsequence-cross" and getattr(args, "point", None):
             payload = {"point": parse_json(Path(args.point).read_text(encoding="utf-8"))}
         cards = load_cards()
-        result = run_azconsequence(op, payload, cards)
-        if command in {"azconsequence-ingest", "azconsequence-import"}:
-            exported = run_azconsequence("azconsequence_export", {})
-            written = save_chain_file(exported["entries"])
-            result["chain_file"] = str(written)
+        result = durable_run(op, payload, cards)
         output = getattr(args, "output", None)
         if output:
             return _emit(result, output, True, command)

@@ -8,6 +8,8 @@ Author: Aziel Eliab. Spec: 4DM-WP-1.0. Softwares bucket: Plain.
 - `link_kind` is `scenario_link_only`. `baseline_promotion` stays false. `personal` stays false. `public_info` stays true.
 - Hashes use RFC 8785 JCS with domain `4DM-PATTERN-AZCONSEQUENCE-V1`. Cross-lattice points use `4DM-CROSS-LATTICE-V1`.
 - Legacy 4DM-CARD bytes, ids, and hashes stay unchanged. No public write endpoint.
+- Import accepts only an exact prefix extension of the stored Plane C chain (`AZC-IMPORT-ROLLBACK` otherwise).
+- CLI and loopback chain writes use an exclusive file lock and atomic replace.
 
 ## Unreleased — AZNews desk beside the inspection frame
 
