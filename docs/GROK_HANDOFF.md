@@ -10,6 +10,12 @@ Author: Aziel Eliab. Draft implementation of the December 2026 4DMap briefs. No 
 - `4DM-CROSS-LATTICE-V1` append/verify/export/import and opt-in FragGate sync helper
 - Python/JS golden vectors
 
+## Workbench 2.0 (draft)
+
+- Additive UI shell `4DM-WORKBENCH-2.0`: 12 views, 128-layer tree, timeline generation counter, Standard/Research/Audit modes.
+- Local save only. Hosted `/v1` UI catalog is read-only. `ui.save` refuses.
+- Legacy globe IDs and cartographic switches remain on the page.
+
 ## Unresolved / held
 
 - Live corpus ingest, licensed Earth-observation rasters, and real Lost Trace cases are not acquired

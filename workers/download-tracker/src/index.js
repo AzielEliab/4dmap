@@ -33,10 +33,18 @@ function corsHeaders() {
   };
 }
 
+function securityHeaders() {
+  return {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+  };
+}
+
 function json(body, status = 200) {
   return new Response(JSON.stringify(body, null, 2), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders() },
+    headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders(), ...securityHeaders() },
   });
 }
 
@@ -329,6 +337,7 @@ async function serveAsset(request, env, asset, { head = false } = {}) {
   const len = assetRes.headers.get("Content-Length");
   if (len) headers.set("Content-Length", len);
   for (const [k, v] of Object.entries(corsHeaders())) headers.set(k, v);
+  for (const [k, v] of Object.entries(securityHeaders())) headers.set(k, v);
   if (head) {
     return new Response(null, { status: 200, headers });
   }
@@ -356,6 +365,7 @@ export default {
           "Content-Type": "text/x-shellscript; charset=utf-8",
           "Cache-Control": "private, no-store",
           ...corsHeaders(),
+          ...securityHeaders(),
         },
       });
     }
@@ -371,7 +381,7 @@ export default {
           github: stats.github,
           asset: DEFAULT_ASSET,
         }),
-        { headers: { "Content-Type": "text/html; charset=utf-8", ...corsHeaders() } },
+        { headers: { "Content-Type": "text/html; charset=utf-8", ...corsHeaders(), ...securityHeaders() } },
       );
     }
 
@@ -436,7 +446,7 @@ export default {
       const body = "User-agent: *\nAllow: /\nSitemap: " + HOST + "/sitemap.xml\n";
       return new Response(body, {
         status: 200,
-        headers: { "Content-Type": "text/plain; charset=utf-8", ...corsHeaders() },
+        headers: { "Content-Type": "text/plain; charset=utf-8", ...corsHeaders(), ...securityHeaders() },
       });
     }
     if ((url.pathname === "/sitemap.xml" || url.pathname === "/sitemap.xml/") && request.method === "GET") {
@@ -447,7 +457,7 @@ export default {
         "\n</urlset>\n";
       return new Response(xml, {
         status: 200,
-        headers: { "Content-Type": "application/xml; charset=utf-8", ...corsHeaders() },
+        headers: { "Content-Type": "application/xml; charset=utf-8", ...corsHeaders(), ...securityHeaders() },
       });
     }
     if ((url.pathname === "/cite.json" || url.pathname === "/cite.json/") && request.method === "GET") {

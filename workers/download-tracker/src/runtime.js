@@ -118,16 +118,24 @@ function corsHeaders() {
   };
 }
 
+function securityHeaders() {
+  return {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+  };
+}
+
 function json(body, status = 200) {
   return new Response(JSON.stringify(body, null, 2), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders() },
+    headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders(), ...securityHeaders() },
   });
 }
 
 function html(body) {
   return new Response(body, {
-    headers: { "Content-Type": "text/html; charset=utf-8", ...corsHeaders() },
+    headers: { "Content-Type": "text/html; charset=utf-8", ...corsHeaders(), ...securityHeaders() },
   });
 }
 
@@ -352,6 +360,7 @@ export async function handleRuntimeApi(request, url) {
         "Cache-Control": "private, no-store",
         "X-KV-Increment": "false",
         ...corsHeaders(),
+        ...securityHeaders(),
       },
     });
   }
@@ -369,6 +378,7 @@ export async function handleRuntimeApi(request, url) {
         "Content-Type": "text/plain; charset=utf-8",
         "Cache-Control": "private, no-store",
         ...corsHeaders(),
+        ...securityHeaders(),
       },
     });
   }
@@ -385,6 +395,20 @@ export async function handleRuntimeApi(request, url) {
       return json(displayEnvelope("axis_describe", await runOp("axis_describe", axis ? { axis } : {}, [])));
     } catch (err) {
       return json({ error: String(err && err.message ? err.message : err) }, 400);
+    }
+  }
+  if ((path === "/v1/ui/registry" || path === "/v1/ui_registry") && request.method === "GET") {
+    try {
+      return json(displayEnvelope("ui_registry", await runOp("ui_registry", {}, [])));
+    } catch (err) {
+      return json({ error: String(err && err.message ? err.message : err), stored: false }, 400);
+    }
+  }
+  if ((path === "/v1/ui/catalog" || path === "/v1/ui_catalog") && request.method === "GET") {
+    try {
+      return json(displayEnvelope("ui_catalog", await runOp("ui_catalog", {}, [])));
+    } catch (err) {
+      return json({ error: String(err && err.message ? err.message : err), stored: false }, 400);
     }
   }
   if (path === "/v1/example" && request.method === "GET") {

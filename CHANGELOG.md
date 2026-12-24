@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Workbench 2.0 UI and map views
+
+Author: Aziel Eliab. Spec: 4DM-WORKBENCH-2.0. Draft only. No production merge or deploy.
+
+- Map-dominant workbench with layer tree, inspector, timeline, 12 views, themes, and three workspace modes.
+- Honest satellite/historical/availability rules. Timeline generation counter. Local saved investigations.
+- Hosted `/v1` stays stateless. Golden receipt and cross-lattice hashes unchanged.
+- Local `ui.save` / `ui.load` validate `workspace_id`, contain paths, reject symlinks, and harden loopback POST headers. Audit mode stays read-only.
+- Layer tree and selection boxes show clean human labels. Canonical registry IDs stay on `data-layer-id`, payloads, and Inspector detail.
+
 ## Unreleased — History Lock, Pattern Mesh, HA-01..HA-13, cross-lattice, and AZConsequence
 
 Author: Aziel Eliab. Softwares bucket: Plain. Draft only. No production merge or deploy.

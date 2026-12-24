@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "4dm.workspace.v2",
+  "title": "4DMap Workbench 2.0 workspace",
+  "type": "object",
+  "required": ["schema", "workspace_id", "mode", "camera", "style", "time", "requested_layers"],
+  "properties": {
+    "schema": {"const": "4dm.workspace.v2"},
+    "workspace_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+    "mode": {"enum": ["standard", "research", "audit"]},
+    "camera": {
+      "type": "object",
+      "required": ["projection", "center", "scale"],
+      "properties": {
+        "projection": {"enum": ["globe", "flat"]},
+        "center": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}},
+        "scale": {"type": "number"},
+        "bearing": {"type": "number"},
+        "pitch": {"type": "number"}
+      }
+    },
+    "style": {
+      "type": "object",
+      "required": ["base", "theme"],
+      "properties": {
+        "base": {"type": "string"},
+        "theme": {"type": "string"},
+        "overrides": {"type": "object"}
+      }
+    },
+    "time": {
+      "type": "object",
+      "required": ["basis"],
+      "properties": {
+        "basis": {"enum": ["civil", "lookback", "modern", "model"]},
+        "interval": {},
+        "root": {},
+        "precision": {"type": "string"}
+      }
+    },
+    "requested_layers": {"type": "array", "items": {"type": "string"}},
+    "layer_style": {"type": "object"},
+    "layer_order": {"type": "array", "items": {"type": "string"}},
+    "filters": {"type": "object"},
+    "comparison": {},
+    "selected_feature_ids": {"type": "array"},
+    "saved_case_refs": {"type": "array"},
+    "annotation_refs": {"type": "array"},
+    "registry_version": {"type": "string"},
+    "created_at": {"type": "string"}
+  }
+}

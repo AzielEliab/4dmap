@@ -254,6 +254,24 @@ def _check_aznews() -> Check:
     return _ok("aznews", "standalone pin and both news paths; live stays false")
 
 
+def _check_workbench() -> Check:
+    from .workbench.catalog import ui_registry
+    from .workbench.views import list_views
+
+    registry = ui_registry()
+    views = list_views()
+    if registry.get("n_analytical") != 128:
+        return _fail("workbench", "registry is not 128 layers")
+    if views.get("n") != 12:
+        return _fail("workbench", "view registry is not 12")
+    if registry.get("door") is not False or registry.get("writes") is not False:
+        return _fail("workbench", "workbench claimed a door or writes")
+    html = (__import__("pathlib").Path(__file__).resolve().parent / "static" / "index.html").read_text(encoding="utf-8")
+    if 'id="timeline"' not in html or "Workbench 2.0" not in html:
+        return _fail("workbench", "workbench shell missing")
+    return _ok("workbench", "4DM-WORKBENCH-2.0 views=12 layers=128 presentation only")
+
+
 CHECKS: tuple[Callable[[], Check], ...] = (
     _check_version,
     _check_identity,
@@ -266,6 +284,7 @@ CHECKS: tuple[Callable[[], Check], ...] = (
     _check_frame,
     _check_lattice,
     _check_aznews,
+    _check_workbench,
 )
 
 

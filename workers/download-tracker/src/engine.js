@@ -1044,6 +1044,27 @@ export async function runOp(op, payload = {}, cards = []) {
     }
     return { ok: true, op: resolved, stored: false, hosted_stateless: true, authorized: true, note: "Hosted /v1 remains stateless. Computed receipts are returned and not stored." };
   }
+  const uiOp = String(resolved || op || "").replaceAll("/", ".").replaceAll("_", ".");
+  if (uiOp === "ui.save" || resolved === "ui_save" || op === "ui/save") {
+    throw new CardError("REMOTE_WRITE_OFF", "hosted workspace save is disabled; local only");
+  }
+  if (uiOp === "ui.registry" || uiOp === "ui.catalog" || uiOp === "ui.query" || uiOp === "ui.load" || uiOp === "ui.export" || uiOp === "ui.inspect" || resolved === "ui_registry" || resolved === "ui_catalog") {
+    const views = ["V01", "V02", "V03", "V04", "V05", "V06", "V07", "V08", "V09", "V10", "V11", "V12"];
+    return {
+      ok: true,
+      op: resolved,
+      spec: "4DM-WORKBENCH-2.0",
+      schema: "4dm.workspace.v2",
+      views,
+      n_analytical: 128,
+      stored: false,
+      hosted_stateless: true,
+      writes: false,
+      live: false,
+      door: false,
+      note: "Read-only Workbench catalog. Hosted /v1 never stores a map. FragGate remains the execution boundary.",
+    };
+  }
   throw new CardError("UNKNOWN_OP", `unknown op ${op}`);
 }
 
