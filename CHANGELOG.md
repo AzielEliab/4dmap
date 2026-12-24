@@ -8,7 +8,7 @@ Author: Aziel Eliab. Spec: 4DM-WORKBENCH-2.0. Draft only. No production merge or
 - Honest satellite/historical/availability rules. Timeline generation counter. Local saved investigations.
 - Hosted `/v1` stays stateless. Golden receipt and cross-lattice hashes unchanged.
 
-## Unreleased — History Lock, Pattern Mesh, HA-01..HA-13, cross-lattice
+## Unreleased — History Lock, Pattern Mesh, HA-01..HA-13, cross-lattice, and AZConsequence
 
 Author: Aziel Eliab. Softwares bucket: Plain. Draft only. No production merge or deploy.
 
@@ -18,6 +18,13 @@ Author: Aziel Eliab. Softwares bucket: Plain. Draft only. No production merge or
 - Historical Audit HA-01..HA-10, ChronoAtlas HA-11, Lost Trace HA-12, DepthTrace HA-13 on synthetic fixtures.
 - Additive `4DM-CROSS-LATTICE-V1` golden vector `eef40e17e4effd2dcc10e73f0b5c0d48367ce71d5df841079cec1414aa27d3bc`. Legacy 4DM-CARD hashes and runtime dual-lattice hashes are cited, never rewritten.
 - Hosted `/v1` stays stateless. New writes default OFF unless authorized and confirmed.
+- Incoming `4dm.pattern_chain.azconsequence.v1` envelopes ingest on a separate append-only chain.
+- `link_kind` is `scenario_link_only`. `baseline_promotion` stays false. `personal` stays false. `public_info` stays true.
+- Hashes use RFC 8785 JCS with domain `4DM-PATTERN-AZCONSEQUENCE-V1`. Cross-lattice points use `4DM-CROSS-LATTICE-V1`.
+- Legacy 4DM-CARD bytes, ids, and hashes stay unchanged. No public write endpoint.
+- Import accepts only an exact prefix extension of the stored Plane C chain (`AZC-IMPORT-ROLLBACK` otherwise).
+- CLI and loopback chain writes use an exclusive file lock and atomic replace.
+- Incoming entries stay capped at 64 KiB. Stored chain files and import bundles use a separate larger limit.
 
 ## Unreleased — AZNews desk beside the inspection frame
 

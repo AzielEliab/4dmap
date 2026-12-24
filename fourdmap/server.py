@@ -328,9 +328,20 @@ host: str = LOOPBACK, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
             path = urlparse(self.path).path
             length = int(self.headers.get("Content-Length") or "0")
             raw = self.rfile.read(length) if length else b"{}"
+            op_guess = path[4:].strip("/") if path.startswith("/v1/") else ""
             try:
-                body = json.loads(raw.decode("utf-8") or "{}")
-            except json.JSONDecodeError:
+                text = raw.decode("utf-8") or "{}"
+                if op_guess.startswith("azconsequence_"):
+                    from .azconsequence import MAX_CHAIN_FILE_BYTES, MAX_JSON_BYTES, parse_json
+
+                    limit = MAX_CHAIN_FILE_BYTES if op_guess == "azconsequence_import" else MAX_JSON_BYTES
+                    body = parse_json(text, max_bytes=limit)
+                else:
+                    body = json.loads(text)
+            except CardError as err:
+                self._json(400, err.as_dict())
+                return
+            except (UnicodeDecodeError, json.JSONDecodeError):
                 self._send(400, b'{"error":"JSON body required"}', "application/json")
                 return
             if not isinstance(body, dict):
@@ -363,7 +374,13 @@ host: str = LOOPBACK, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
                 cards = body.get("cards") if explicit else load_cards()
                 if cards is None:
                     cards = []
-                result = dispatch(op, body.get("payload") or body, cards)
+                payload = body.get("payload") or body
+                if str(op).startswith("azconsequence_"):
+                    from .azconsequence import durable_run
+
+                    result = durable_run(op, payload, cards)
+                else:
+                    result = dispatch(op, payload, cards)
                 if not explicit:
                     merged = list(cards)
                     seen = {card.get("h") for card in merged}
