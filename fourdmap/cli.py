@@ -307,7 +307,7 @@ def _build_parser() -> MapParser:
             "  history          Stage, admit, list, or verify History Lock records\n"
             "  mesh             List layers, run patterns, checkpoint, export, import\n"
             "  cross-lattice    Append, verify, export, or import cross-lattice points\n"
-            "  audit            Run HA-01..HA-13 inspection engines on synthetic fixtures\n"
+            "  audit            Run HA-01..HA-23 inspection engines on synthetic fixtures\n"
             "  server           Same as ui\n"
             "\n"
             "Examples:\n"
@@ -715,8 +715,8 @@ def _build_parser() -> MapParser:
     p_xs.add_argument("--confirm", action="store_true")
     p_xs.add_argument("--write", action="store_true", help="Request a remote write; still requires authorized and confirm")
 
-    p_audit = sub.add_parser("audit", parents=[json_flags], help="Run an HA-01..HA-13 engine")
-    p_audit.add_argument("--engine", required=True, help="HA-01 .. HA-13")
+    p_audit = sub.add_parser("audit", parents=[json_flags], help="Run an HA-01..HA-23 engine")
+    p_audit.add_argument("--engine", required=True, help="HA-01 .. HA-23")
     p_audit.add_argument("--payload", default="{}", help="JSON payload")
     return parser
 

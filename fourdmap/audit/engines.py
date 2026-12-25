@@ -1,4 +1,4 @@
-"""HA-01..HA-13 deterministic engines. Synthetic fixtures only.
+"""HA-01..HA-23 deterministic engines. Synthetic fixtures only.
 
 No automatic promotion to plane A. No preferred Earth-age verdict.
 A missing location does not imply a surviving object.
@@ -18,7 +18,7 @@ from ..history.timespec import compare_intervals, overlaps, parse_timespec
 from ..pattern_mesh.mathops import EMPTY
 from ..receipt import payload_hash
 
-HA_IDS = tuple(f"HA-{i:02d}" for i in range(1, 14))
+HA_IDS = tuple(f"HA-{i:02d}" for i in range(1, 24))
 
 
 def _stable(value: Any) -> Any:
@@ -614,6 +614,12 @@ ENGINES = {
     "HA-12": ha12_trace,
     "HA-13": ha13_depth,
 }
+
+
+from .expansion import NAMES, run_expansion
+
+# Preserve existing callable contract: each dispatch table entry returns a finding.
+ENGINES.update({eid: (lambda payload, eid=eid: run_expansion(eid, payload)["finding"]) for eid in NAMES})
 
 
 def run_engine(engine: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
