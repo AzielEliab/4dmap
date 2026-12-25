@@ -798,6 +798,8 @@ def _run_extension(args: argparse.Namespace, as_json: bool) -> int:
                 raise CliUsage("Unknown cross-lattice command. Try: 4dmap cross-lattice golden")
         else:
             payload = json.loads(args.payload)
+            if not isinstance(payload, dict):
+                raise CliUsage("JSON payload must be an object")
             payload["engine"] = args.engine
             result = dispatch("audit_engine", payload)
         output = getattr(args, "output", None)

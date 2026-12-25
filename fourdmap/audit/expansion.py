@@ -277,6 +277,8 @@ def run_expansion(engine: str, payload: dict[str,Any]) -> dict[str,Any]:
     if payload.get("action")=="catalog":
         exact(payload,("engine","action"),("surface",))
         if payload["engine"]!=engine: fail("engine mismatch")
+        if "surface" in payload and payload["surface"]!="MOCK":
+            fail("only explicit synthetic MOCK fixture calculations supported")
         body={"schema":SPEC,"engine":engine,"status":"HELD_REAL_DATA","metrics":catalog(),
               "engine_catalog":NAMES,"live":False,"plane":"B","auto_promotion":False}
     else:
@@ -293,9 +295,20 @@ def run_expansion(engine: str, payload: dict[str,Any]) -> dict[str,Any]:
         with localcontext() as ctx:
             ctx.prec=40
             result=output(CALCULATORS[engine](payload["fixture"]))
+        if engine=="HA-23":
+            chain=payload["fixture"]["chain"]
+            if chain:
+                from ..azconsequence import verify_pattern_chain
+                hashes=list(verify_pattern_chain(chain)["hashes"])
+                summary={"engine":"HA-23","chain_hashes":hashes,"count":len(hashes),"tip":hashes[-1]}
+            else:
+                summary={"engine":"HA-23","chain_hashes":[],"count":0,"tip":None}
+            input_hash=payload_hash(summary)
+        else:
+            input_hash=payload_hash(payload["fixture"])
         body={"schema":SPEC,"engine":engine,"status":"SYNTHETIC_ONLY","surface":"MOCK",
               "plane":"C" if engine in {"HA-19","HA-20","HA-21","HA-23"} else "B",
-              "auto_promotion":False,"live":False,"input_hash":payload_hash(payload["fixture"]),
+              "auto_promotion":False,"live":False,"input_hash":input_hash,
               "result":result}
     body["id"]=payload_hash(body)
     return {"ok":True,"op":"audit_"+engine.lower().replace("-","_"),"engine":engine,

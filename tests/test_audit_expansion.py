@@ -1,10 +1,16 @@
 from contextlib import contextmanager
 
+import json
+from copy import deepcopy
+
 from fourdmap.audit.engines import HA_IDS, run_engine
 from fourdmap.audit.expansion import catalog
 from fourdmap.card import CardError
+from fourdmap.cli import main
+from fourdmap.ops import dispatch
 from fourdmap.pattern_mesh.registry import LAYER_BY_ID
-from fourdmap.receipt import golden_receipt
+from fourdmap.receipt import golden_receipt, payload_hash
+from tests.test_azconsequence import GOLDEN_GENESIS, GOLDEN_HASH
 
 @contextmanager
 def raises(kind):
@@ -136,6 +142,47 @@ def test_consequence_empty():
 
 def test_consequence_tampered():
     with raises(CardError):run(23,{"chain":[{"h":"bad"}]})
+
+
+def test_ha23_golden_chain(capsys):
+    fixture={"chain":[deepcopy(GOLDEN_GENESIS)]}
+    payload={"engine":"HA-23","surface":"MOCK","fixture":fixture}
+    first=run_engine("HA-23",payload)
+    second=run_engine("HA-23",payload)
+    assert first["ok"] is True
+    assert first["finding"]["result"]["tip"]==GOLDEN_HASH
+    assert first["finding"]["result"]["verified"]==1
+    expected=payload_hash({"engine":"HA-23","chain_hashes":[GOLDEN_HASH],"count":1,"tip":GOLDEN_HASH})
+    assert first["finding"]["input_hash"]==expected
+    assert first["finding"]["input_hash"]==second["finding"]["input_hash"]
+    assert first["finding"]["id"]==second["finding"]["id"]
+    dispatched=dispatch("audit_engine",payload)
+    assert dispatched["ok"] is True
+    assert dispatched["finding"]["result"]["tip"]==GOLDEN_HASH
+    assert dispatched["finding"]["input_hash"]==first["finding"]["input_hash"]
+    assert dispatched["finding"]["id"]==first["finding"]["id"]
+    assert main(["audit","--engine","HA-23","--payload",json.dumps({"surface":"MOCK","fixture":fixture}),"--json"])==0
+    cli=json.loads(capsys.readouterr().out)
+    assert cli["ok"] is True
+    assert cli["finding"]["result"]["tip"]==GOLDEN_HASH
+    assert cli["finding"]["input_hash"]==first["finding"]["input_hash"]
+    assert cli["finding"]["id"]==first["finding"]["id"]
+
+
+def test_catalog_surface_real_refused():
+    with raises(CardError):
+        run_engine("HA-14",{"engine":"HA-14","action":"catalog","surface":"REAL"})
+    found=run_engine("HA-14",{"engine":"HA-14","action":"catalog"})["finding"]
+    assert found["status"]=="HELD_REAL_DATA"
+    mock=run_engine("HA-14",{"engine":"HA-14","action":"catalog","surface":"MOCK"})["finding"]
+    assert mock["status"]=="HELD_REAL_DATA"
+
+
+def test_cli_payload_must_be_object(capsys):
+    for raw in ("[]","null",'"text"'):
+        assert main(["audit","--engine","HA-14","--payload",raw,"--json"])==2
+        err=capsys.readouterr()
+        assert "Traceback" not in err.out and "Traceback" not in err.err
 
 
 def test_real_data_held():
