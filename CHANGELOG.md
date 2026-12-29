@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — AZNEWS-DAILY-1.0 daily news and weekly historical pinning
+
+Author: Aziel Eliab. Spec: AZNEWS-DAILY-1.0. Draft only. No production merge or deploy.
+
+- Standalone daily live news tracking plus a fixed-anchor backwards weekly cursor. Week k covers `[A - 7k days, A - 7(k-1) days)` UTC.
+- Impact is an integer 1..5 (`minor`/`local`/`national`/`multinational`/`global`) from classifier `AZNEWS-IMPACT-1.0`. Evidence `score` stays separate. JCS refuses floats.
+- Major historical backfill pins events with impact >= 3. Empty or offline archives record honest coverage gaps and do not invent events.
+- Current-issue links use relation `related_context` and do not claim causation.
+- CLI `4dmap news daily|events|backfill-status|issues|sync`. Local `GET /v1/aznews/events|backfill|issues`. Hosted worker proxies those reads through `AZIEL_RUNTIME` and fail-closes writes.
+- Golden vectors `4DM-RECEIPT-V1`, `4DM-CROSS-LATTICE-V1`, and `4DM-PATTERN-AZCONSEQUENCE-V1` stay unchanged.
+
 ## Unreleased — Workbench 2.0 UI and map views
 
 Author: Aziel Eliab. Spec: 4DM-WORKBENCH-2.0. Draft only. No production merge or deploy.

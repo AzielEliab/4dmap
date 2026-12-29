@@ -351,6 +351,33 @@ host: str = LOOPBACK, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
                 }
                 self._json(200, ui_catalog(payload))
                 return
+            if path == "/v1/aznews/events":
+                qs = parse_qs(parsed.query)
+                payload = {key: (qs.get(key) or [""])[0] for key in ("sort", "min_impact", "max_impact", "origin", "category", "issue_id", "issue", "week")}
+                payload = {key: value for key, value in payload.items() if value not in (None, "")}
+                try:
+                    from .aznews_daily import news_events_list
+
+                    self._json(200, news_events_list(payload))
+                except CardError as err:
+                    self._json(400, err.as_dict())
+                return
+            if path == "/v1/aznews/backfill":
+                try:
+                    from .aznews_daily import news_backfill_status
+
+                    self._json(200, news_backfill_status())
+                except CardError as err:
+                    self._json(400, err.as_dict())
+                return
+            if path == "/v1/aznews/issues":
+                try:
+                    from .aznews_daily import news_issues_list
+
+                    self._json(200, news_issues_list())
+                except CardError as err:
+                    self._json(400, err.as_dict())
+                return
             if path == "/v1/health":
                 payload = {
                     "ok": True,

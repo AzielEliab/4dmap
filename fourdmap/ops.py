@@ -649,6 +649,13 @@ def _news(op: str, payload: dict[str, Any], store: MapStore) -> dict[str, Any]:
     return result
 
 
+def _news_daily(op: str, payload: dict[str, Any], store: MapStore) -> dict[str, Any]:
+    from .aznews_daily import run_aznews_daily
+
+    _ = store
+    return run_aznews_daily(op, payload)
+
+
 def _azconsequence(op: str, payload: dict[str, Any], store: MapStore) -> dict[str, Any]:
     from .azconsequence import run_azconsequence
 
@@ -690,6 +697,12 @@ OPS = {
     "news_ingest": lambda payload, store: _news("news_ingest", payload, store),
     "news_pin": lambda payload, store: _news("news_pin", payload, store),
     "news_open": lambda payload, store: _news("news_open", payload, store),
+    "news_events_list": lambda payload, store: _news_daily("news_events_list", payload, store),
+    "news_backfill_status": lambda payload, store: _news_daily("news_backfill_status", payload, store),
+    "news_issues_list": lambda payload, store: _news_daily("news_issues_list", payload, store),
+    "news_daily_run": lambda payload, store: _news_daily("news_daily_run", payload, store),
+    "news_events_import": lambda payload, store: _news_daily("news_events_import", payload, store),
+    "news_sync": lambda payload, store: _news_daily("news_sync", payload, store),
     "azconsequence_status": lambda payload, store: _azconsequence("azconsequence_status", payload, store),
     "azconsequence_ingest": lambda payload, store: _azconsequence("azconsequence_ingest", payload, store),
     "azconsequence_verify": lambda payload, store: _azconsequence("azconsequence_verify", payload, store),

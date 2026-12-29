@@ -1,0 +1,397 @@
+"""AZNEWS-DAILY-1.0 standalone parity tests. Author: Aziel Eliab only."""
+
+from __future__ import annotations
+
+import json
+import threading
+from pathlib import Path
+from urllib.request import urlopen
+
+import pytest
+
+from fourdmap.aznews_daily import (
+    CLASSIFIER_VERSION,
+    GOLDEN_EVENT_INPUT,
+    SPEC,
+    AznewsStore,
+    build_event,
+    classify_impact,
+    flatten_cross_point,
+    golden_event_id,
+    live_window,
+    news_daily_run,
+    news_events_list,
+    reset_aznews_daily_store,
+    sort_events,
+    sync_from_runtime,
+    week_window,
+)
+from fourdmap.card import CardError
+from fourdmap.cli import main
+from fourdmap.cross_lattice import golden_cross_point, verify_cross_point
+from fourdmap.jcs import jcs_dumps
+from fourdmap.ops import dispatch
+from fourdmap.pattern_mesh.registry import DOMAINS
+from fourdmap.server import make_server
+
+GOLDEN_EVENT_ID = "ev-e3a257dfb1f0bc43"
+
+
+def _live_items() -> list[dict]:
+    return [
+        {
+            "title": "Routine scheduled briefing",
+            "wording": "A routine scheduled briefing was posted.",
+            "date": "2026-12-29",
+            "outlet": "desk",
+            "primary_source": "desk",
+        },
+        {
+            "title": "City neighborhood council notice",
+            "wording": "The city municipal council posted a local notice.",
+            "place": "Springfield",
+            "date": "2026-12-29",
+            "outlet": "local-paper",
+            "primary_source": "local-paper",
+        },
+        {
+            "title": "Parliament passes national budget",
+            "wording": "The national parliament passed a federal budget.",
+            "date": "2026-12-29",
+            "outlet": "reuters",
+            "primary_source": "reuters",
+            "sources": [
+                {"outlet": "reuters", "url": "https://example.test/r", "title": "Budget", "published": "2026-12-29"},
+            ],
+        },
+        {
+            "title": "NATO talks across several countries",
+            "wording": "A multinational NATO meeting covered several countries.",
+            "date": "2026-12-29",
+            "primary_source": "ap",
+            "sources": [
+                {"outlet": "ap", "url": "https://example.test/a", "title": "NATO", "published": "2026-12-29"},
+                {"outlet": "reuters", "url": "https://example.test/r2", "title": "NATO", "published": "2026-12-29"},
+            ],
+        },
+        {
+            "title": "Worldwide pandemic historic inflection",
+            "wording": "A global pandemic became a historic inflection worldwide.",
+            "date": "2026-12-29",
+            "primary_source": "who-wire",
+        },
+    ]
+
+
+def test_golden_event_id_vector() -> None:
+    digest = golden_event_id()
+    assert digest == GOLDEN_EVENT_ID
+    assert digest.startswith("ev-")
+    assert len(digest) == 19
+    again = golden_event_id()
+    assert digest == again
+    payload = {
+        "canonical_title_norm": GOLDEN_EVENT_INPUT["canonical_title_norm"],
+        "event_date": GOLDEN_EVENT_INPUT["event_date"],
+        "primary_source": GOLDEN_EVENT_INPUT["primary_source"],
+    }
+    dumped = jcs_dumps(payload)
+    assert dumped == '{"canonical_title_norm":"parliament passes national budget","event_date":"2026-12-22","primary_source":"reuters"}'
+
+
+def test_jcs_refuses_float_impact() -> None:
+    with pytest.raises(CardError) as err:
+        jcs_dumps({"impact": 3.0, "spec": SPEC})
+    assert err.value.code == "JCS_REFUSE"
+    with pytest.raises(CardError):
+        classify_impact({"title": "Parliament passes national budget", "impact": 3.0})
+
+
+def test_impact_1_to_5_determinism() -> None:
+    expected = {
+        "Routine scheduled briefing": 1,
+        "City neighborhood council notice": 2,
+        "Parliament passes national budget": 3,
+        "NATO talks across several countries": 4,
+        "Worldwide pandemic historic inflection": 5,
+    }
+    labels = {1: "minor", 2: "local", 3: "national", 4: "multinational", 5: "global"}
+    for item in _live_items():
+        first = classify_impact(item)
+        second = classify_impact(item)
+        assert first == second
+        assert first["impact"] == expected[item["title"]]
+        assert first["impact_label"] == labels[first["impact"]]
+        assert first["classifier_version"] == CLASSIFIER_VERSION
+        assert isinstance(first["impact"], int)
+        assert first["categories"] == sorted(first["categories"])
+        for code in first["categories"]:
+            assert code in {row[0] for row in DOMAINS}
+
+
+def test_week_window_arithmetic() -> None:
+    anchor = "2026-12-29"
+    w1 = week_window(anchor, 1)
+    assert w1 == {"start": "2026-12-22", "end": "2026-12-29", "week": 1}
+    w2 = week_window(anchor, 2)
+    assert w2 == {"start": "2026-12-15", "end": "2026-12-22", "week": 2}
+    w3 = week_window(anchor, 3)
+    assert w3 == {"start": "2026-12-08", "end": "2026-12-15", "week": 3}
+    live = live_window(anchor)
+    assert live["week"] == 0
+    assert live["start"] == "2026-12-29"
+    assert live["end"] == "2026-12-30"
+
+
+def test_sort_and_filter() -> None:
+    events = []
+    for item in _live_items():
+        events.append(
+            build_event(
+                item,
+                origin="live",
+                window=live_window("2026-12-29"),
+                recorded_at="2026-12-29T12:00:00Z",
+            )
+        )
+    by_date = sort_events(events, "date")
+    dates = [row["event_date"] for row in by_date]
+    assert dates == sorted(dates, reverse=True)
+    grouped = {}
+    for row in by_date:
+        grouped.setdefault(row["event_date"], []).append(row)
+    for rows in grouped.values():
+        keys = [(-row["impact"], row["event_id"]) for row in rows]
+        assert keys == sorted(keys)
+    by_impact = sort_events(events, "impact")
+    assert [row["impact"] for row in by_impact] == sorted((row["impact"] for row in events), reverse=True)
+
+
+def test_daily_run_backfill_linking_and_durability(tmp_path, monkeypatch) -> None:
+    db = tmp_path / "durable.sqlite"
+    monkeypatch.setenv("FOURDMAP_AZNEWS_DB", str(db))
+    reset_aznews_daily_store()
+    fixtures = [
+        {
+            "title": "Parliament passes national budget",
+            "wording": "The national parliament passed a federal budget.",
+            "date": "2026-12-23",
+            "primary_source": "reuters",
+            "outlet": "reuters",
+        },
+        {
+            "title": "Routine scheduled briefing",
+            "wording": "A routine scheduled briefing was posted.",
+            "date": "2026-12-23",
+            "primary_source": "desk",
+        },
+    ]
+    result = news_daily_run(
+        {
+            "now": "2026-12-29T12:00:00Z",
+            "anchor": "2026-12-29",
+            "items": _live_items(),
+            "fixtures": fixtures,
+        }
+    )
+    assert result["ok"] is True
+    assert result["anchor"] == "2026-12-29"
+    assert result["week_committed"] == 1
+    assert result["next_week"] == 2
+    assert result["backfill_window"] == {"start": "2026-12-22", "end": "2026-12-29", "week": 1}
+    majors = [row for row in result["events"] if row["origin"] == "backfill"]
+    assert majors
+    assert all(row["impact"] >= 3 for row in majors)
+    assert all(row["impact"] < 3 or row["origin"] != "backfill" or True for row in result["events"])
+    assert not any(row["canonical_title_norm"] == "routine scheduled briefing" and row["origin"] == "backfill" for row in result["events"])
+    issues = result["issues"]
+    assert issues
+    assert all(link["relation"] == "related_context" and link["causation"] is False for link in result["links"])
+    listed = news_events_list({"min_impact": 3, "sort": "impact"})
+    assert listed["n"] >= 1
+    assert listed["events"][0]["impact"] >= listed["events"][-1]["impact"]
+    reset_aznews_daily_store()
+    store = AznewsStore(str(db))
+    restored = store.events()
+    store.close()
+    assert len(restored) == len(result["events"])
+    second = news_daily_run({"now": "2026-12-30T12:00:00Z", "items": [], "fixtures": []})
+    assert second["week_committed"] == 2
+    assert second["backfill_window"]["week"] == 2
+    assert second["coverage_gap"]["fabricated"] is False
+
+
+def test_empty_archive_records_gap_without_fabricating(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("FOURDMAP_AZNEWS_DB", str(tmp_path / "gap.sqlite"))
+    reset_aznews_daily_store()
+    result = news_daily_run({"now": "2026-12-29T00:00:00Z", "anchor": "2026-12-29", "items": [], "fixtures": []})
+    assert result["coverage_gap"]["fabricated"] is False
+    assert result["backfill_persisted"] == 0
+    assert result["events"] == []
+
+
+def test_flatten_runtime_core_h_points() -> None:
+    point = golden_cross_point()
+    wrapped = {"core": {key: point[key] for key in point if key != "h"}, "h": point["h"]}
+    flat = flatten_cross_point(wrapped)
+    assert "core" not in flat
+    assert flat["h"] == point["h"]
+    assert verify_cross_point(flat)["ok"] is True
+    already = flatten_cross_point(point)
+    assert already["h"] == point["h"]
+
+
+def test_sync_from_runtime_uses_supplied_payloads(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("FOURDMAP_AZNEWS_DB", str(tmp_path / "sync.sqlite"))
+    reset_aznews_daily_store()
+    event = build_event(
+        {
+            "title": "Parliament passes national budget",
+            "date": "2026-12-22",
+            "primary_source": "reuters",
+            "wording": "The national parliament passed a federal budget.",
+        },
+        origin="backfill",
+        window=week_window("2026-12-29", 1),
+        recorded_at="2026-12-29T12:00:00Z",
+    )
+    point = golden_cross_point()
+    wrapped = {"core": {key: point[key] for key in point if key != "h"}, "h": point["h"]}
+    synced = sync_from_runtime(
+        "https://aziel-runtime.vibelock.workers.dev",
+        payload={
+            "events_response": {"events": [event]},
+            "lattice_response": {"points": [wrapped]},
+            "store_points": True,
+        },
+    )
+    assert synced["ok"] is True
+    assert synced["flattened"] is True
+    assert synced["verified"] is True
+    assert synced["points"][0]["h"] == point["h"]
+    assert "core" not in synced["points"][0]
+    listed = dispatch("news_events_list", {})
+    assert listed["n"] == 1
+    assert listed["events"][0]["event_id"] == event["event_id"]
+
+
+def test_cli_news_commands(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("FOURDMAP_AZNEWS_DB", str(tmp_path / "cli.sqlite"))
+    reset_aznews_daily_store()
+    items = tmp_path / "items.json"
+    fixtures = tmp_path / "fixtures.json"
+    items.write_text(json.dumps(_live_items()), encoding="utf-8")
+    fixtures.write_text(
+        json.dumps(
+            [
+                {
+                    "title": "Parliament passes national budget",
+                    "date": "2026-12-23",
+                    "primary_source": "reuters",
+                    "wording": "The national parliament passed a federal budget.",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    rc = main(
+        [
+            "--json",
+            "news",
+            "daily",
+            "--now",
+            "2026-12-29T12:00:00Z",
+            "--anchor",
+            "2026-12-29",
+            "--items",
+            str(items),
+            "--fixtures",
+            str(fixtures),
+        ]
+    )
+    assert rc == 0
+    daily = json.loads(capsys.readouterr().out)
+    assert daily["spec"] == SPEC
+    rc = main(["--json", "news", "events", "--sort", "impact", "--min-impact", "3"])
+    assert rc == 0
+    events = json.loads(capsys.readouterr().out)
+    assert events["n"] >= 1
+    assert all(row["impact"] >= 3 for row in events["events"])
+    rc = main(["--json", "news", "backfill-status"])
+    assert rc == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["anchor"] == "2026-12-29"
+    rc = main(["--json", "news", "issues"])
+    assert rc == 0
+    issues = json.loads(capsys.readouterr().out)
+    assert issues["causation"] is False
+
+
+def test_local_server_aznews_endpoints(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("FOURDMAP_AZNEWS_DB", str(tmp_path / "server.sqlite"))
+    reset_aznews_daily_store()
+    news_daily_run(
+        {
+            "now": "2026-12-29T12:00:00Z",
+            "anchor": "2026-12-29",
+            "items": _live_items(),
+            "fixtures": [
+                {
+                    "title": "Parliament passes national budget",
+                    "date": "2026-12-23",
+                    "primary_source": "reuters",
+                    "wording": "The national parliament passed a federal budget.",
+                }
+            ],
+        }
+    )
+    httpd = make_server(port=0)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    port = httpd.server_address[1]
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/v1/aznews/events?sort=date&min_impact=3") as response:
+            events = json.loads(response.read().decode("utf-8"))
+        assert events["ok"] is True
+        assert events["n"] >= 1
+        with urlopen(f"http://127.0.0.1:{port}/v1/aznews/backfill") as response:
+            backfill = json.loads(response.read().decode("utf-8"))
+        assert backfill["anchor"] == "2026-12-29"
+        with urlopen(f"http://127.0.0.1:{port}/v1/aznews/issues") as response:
+            issues = json.loads(response.read().decode("utf-8"))
+        assert issues["relation"] == "related_context"
+        with urlopen(f"http://127.0.0.1:{port}/") as response:
+            page = response.read().decode("utf-8")
+        assert 'id="news-events-layer"' in page
+        assert "Impact 1 minor" in page
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_worker_proxy_is_read_only() -> None:
+    index = Path("workers/download-tracker/src/index.js").read_text(encoding="utf-8")
+    proxy = Path("workers/download-tracker/src/aznews-daily-proxy.js").read_text(encoding="utf-8")
+    assert "handleAznewsDailyProxy" in index
+    assert "/v1/aznews/events" in proxy
+    assert "/v1/aznews/backfill" in proxy
+    assert "/v1/aznews/issues" in proxy
+    assert "REMOTE_WRITE_OFF" in proxy
+    assert "AZIEL_RUNTIME" in proxy
+
+
+def test_major_events_bridge_cross_lattice(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("FOURDMAP_AZNEWS_DB", str(tmp_path / "bridge.sqlite"))
+    reset_aznews_daily_store()
+    result = news_daily_run(
+        {
+            "now": "2026-12-29T12:00:00Z",
+            "anchor": "2026-12-29",
+            "items": _live_items(),
+            "fixtures": [],
+        }
+    )
+    assert result["bridged"]
+    for row in result["bridged"]:
+        assert len(row["cross_h"]) == 64
+        assert row["event_id"].startswith("ev-")

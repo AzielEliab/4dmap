@@ -53,6 +53,43 @@ function currentCamera() {
   return { center: [10, 18], scale: 4.6 };
 }
 
+async function loadNewsEvents() {
+  const list = $("news-events-list");
+  if (!list) return;
+  try {
+    const res = await fetch("/v1/aznews/events?sort=date");
+    const data = await res.json();
+    const events = Array.isArray(data.events) ? data.events : [];
+    list.replaceChildren();
+    if (!events.length) {
+      const empty = document.createElement("li");
+      empty.textContent = "No daily or historical news events are stored yet.";
+      list.appendChild(empty);
+      return;
+    }
+    for (const event of events.slice(0, 24)) {
+      const item = document.createElement("li");
+      const badge = document.createElement("span");
+      badge.className = "impact-badge";
+      badge.dataset.impact = String(event.impact || "");
+      badge.textContent = String(event.impact || "");
+      badge.title = event.impact_label ? `Impact ${event.impact}: ${event.impact_label}` : "Impact";
+      const title = document.createElement("span");
+      title.textContent = event.title || event.canonical_title_norm || event.event_id;
+      const meta = document.createElement("span");
+      const origin = event.origin === "backfill" ? "historical" : "live";
+      meta.textContent = `${event.event_date || ""} · ${origin} · ${event.impact_label || ""}`;
+      item.append(badge, title, meta);
+      list.appendChild(item);
+    }
+  } catch (_err) {
+    list.replaceChildren();
+    const fail = document.createElement("li");
+    fail.textContent = "News events could not be read.";
+    list.appendChild(fail);
+  }
+}
+
 function setBanner(id, text, show) {
   const el = $(id);
   if (!el) return;
@@ -576,6 +613,7 @@ function bind() {
   setTheme(state.theme);
   setMode(state.mode);
   loadCatalog();
+  loadNewsEvents();
   onTimeChange(state.year);
   requestAnimationFrame(() => {
     if (window.FourDMapGlobe && window.FourDMapGlobe.repaint) window.FourDMapGlobe.repaint();
