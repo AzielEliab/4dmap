@@ -127,8 +127,30 @@ STOPWORDS = frozenset(
 )
 _DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _DECIMAL_RE = re.compile(r"^-?(?:0|[1-9]\d*)(?:\.\d+)?$")
-_NON_ALNUM = re.compile(r"[^a-z0-9]+")
 _TOKEN_RE = re.compile(r"[a-z0-9]{4,}")
+_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
+EVENT_KEYS = frozenset(
+    {
+        "spec",
+        "event_id",
+        "origin",
+        "event_date",
+        "recorded_at",
+        "impact",
+        "impact_label",
+        "impact_reasons",
+        "categories",
+        "classifier_version",
+        "window",
+        "sources",
+        "place",
+        "geo",
+        "title",
+        "canonical_title_norm",
+        "primary_source",
+        "score",
+    }
+)
 
 GOLDEN_EVENT_INPUT = {
     "event_date": "2026-12-22",
@@ -200,9 +222,8 @@ def _iso_date(value: Any) -> str:
 
 
 def canonical_title_norm(title: Any) -> str:
-    text = unicodedata.normalize("NFKC", str(title or "")).lower()
-    text = _NON_ALNUM.sub(" ", text)
-    return " ".join(text.split())
+    text = unicodedata.normalize("NFKC", str(title or "")).casefold()
+    return " ".join(_WORD_RE.findall(text))
 
 
 def _haystack(*parts: Any) -> str:
@@ -467,6 +488,8 @@ def build_event(
     classified = classify_impact({**payload, "title": title})
     sources = classified["sources"]
     title_norm = canonical_title_norm(title)
+    if not title_norm:
+        raise CardError("AZNEWS_EVENT", "title normalizes to empty")
     primary = primary_source_of(payload, sources)
     place, geo = _place_geo(payload)
     recorded = validate_recorded_at(recorded_at, code="AZNEWS_CLOCK")
@@ -496,7 +519,7 @@ def build_event(
     # Refuse floats anywhere in the stored event document.
     jcs_dumps({k: v for k, v in event.items() if k != "score" or not isinstance(v, float)})
     _refuse_floats(event)
-    return event
+    return _validate_complete_event(event)
 
 
 def _refuse_floats(value: Any, path: str = "$") -> None:
@@ -571,11 +594,13 @@ def _validate_window(raw: Any) -> dict[str, Any]:
         raise CardError("AZNEWS_WINDOW", "window must be an object with start, end, and week")
     start = _iso_date(raw.get("start"))
     end = _iso_date(raw.get("end"))
-    if start > end:
-        raise CardError("AZNEWS_WINDOW", "window.start must be <= window.end")
     week = raw.get("week")
     if isinstance(week, bool) or not isinstance(week, int) or week < 0:
         raise CardError("AZNEWS_WINDOW", "window.week must be an integer >= 0")
+    if week >= 1 and not (start < end):
+        raise CardError("AZNEWS_WINDOW", "backfill window requires start < end")
+    if week == 0 and start > end:
+        raise CardError("AZNEWS_WINDOW", "live window.start must be <= window.end")
     return {"start": start, "end": end, "week": week}
 
 
@@ -584,11 +609,14 @@ def _validate_complete_event(raw: Any) -> dict[str, Any]:
         raise CardError("AZNEWS_ITEM", "event must be an object")
     scan_identity(raw)
     _refuse_floats(raw)
+    extra = sorted(set(raw) - EVENT_KEYS)
+    if extra:
+        raise CardError("AZNEWS_ITEM", f"unexpected event keys refused: {extra}")
     if raw.get("spec") != SPEC:
         raise CardError("AZNEWS_SPEC", "event spec must be AZNEWS-DAILY-1.0")
     event_date = _iso_date(raw.get("event_date"))
     origin = raw.get("origin")
-    if origin not in {"live", "backfill"}:
+    if not isinstance(origin, str) or origin not in {"live", "backfill"}:
         raise CardError("AZNEWS_ORIGIN", "origin must be live or backfill")
     impact = _impact_int(raw.get("impact"))
     label = raw.get("impact_label")
@@ -599,16 +627,27 @@ def _validate_complete_event(raw: Any) -> dict[str, Any]:
         raise CardError("AZNEWS_IMPACT", "impact_reasons must be a list of strings")
     categories = _validate_categories(raw.get("categories"))
     window = _validate_window(raw.get("window"))
+    if origin == "backfill":
+        if not (window["start"] <= event_date < window["end"]):
+            raise CardError("AZNEWS_WINDOW", "backfill event_date must fall in [start, end)")
+    elif not (window["start"] <= event_date <= window["end"]):
+        raise CardError("AZNEWS_WINDOW", "live event_date must fall in [start, end]")
     title = _require_str(raw.get("title"), "title")
     title_norm = _require_str(raw.get("canonical_title_norm"), "canonical_title_norm")
     if title_norm != canonical_title_norm(title):
         raise CardError("AZNEWS_EVENT", "canonical_title_norm must match the normalized title")
     primary = _require_str(raw.get("primary_source"), "primary_source")
+    if primary != (canonical_title_norm(primary) or primary):
+        raise CardError("AZNEWS_SOURCE", "primary_source must be a normalized outlet string")
     sources = _sources(raw.get("sources") if raw.get("sources") is not None else [])
-    if sources and sources[0].get("outlet"):
-        expected_primary = canonical_title_norm(sources[0]["outlet"]) or sources[0]["outlet"]
-        if primary != expected_primary and primary != sources[0]["outlet"]:
-            raise CardError("AZNEWS_SOURCE", "primary_source must match sources[0].outlet")
+    if sources:
+        outlets = {
+            canonical_title_norm(row["outlet"]) or row["outlet"]
+            for row in sources
+            if row.get("outlet")
+        }
+        if outlets and primary not in outlets:
+            raise CardError("AZNEWS_SOURCE", "primary_source must match one of the source outlets")
     geo = _validate_geo(raw.get("geo"))
     place = raw.get("place")
     if place is not None and not isinstance(place, str):
@@ -756,6 +795,7 @@ class AznewsStore:
         return json.loads(row["body"])
 
     def insert_event(self, event: dict[str, Any]) -> bool:
+        event = _validate_complete_event(event)
         _refuse_floats(event)
         existing = self.conn.execute("SELECT event_id FROM events WHERE event_id=?", (event["event_id"],)).fetchone()
         if existing:
@@ -1144,8 +1184,13 @@ def news_daily_run(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         day = _iso_date(raw.get("event_date") or raw.get("date") or raw.get("published"))
         anchor = str(meta["anchor"])
         if anchor <= day <= today:
-            event = build_event(raw, origin="live", window=live_win, recorded_at=recorded_at)
-            store.insert_event(event)
+            item_window = {
+                "start": day if day < today else live_win["start"],
+                "end": live_win["end"],
+                "week": 0,
+            }
+            event = build_event(raw, origin="live", window=item_window, recorded_at=recorded_at)
+            store.insert_event(_validate_complete_event(event))
             stored_live.append(event)
         elif _in_half_open(day, window):
             deferred_backfill.append(raw)
@@ -1181,13 +1226,14 @@ def news_daily_run(payload: dict[str, Any] | None = None) -> dict[str, Any]:
             event = dict(event)
             event["origin"] = "backfill"
             event["window"] = window
+            event = _validate_complete_event(event)
             candidates.append(event)
     clustered = _cluster_backfill(candidates)
     newly = []
     for event in clustered:
         if event["event_id"] in stored_live_ids:
             continue
-        if store.insert_event(event):
+        if store.insert_event(_validate_complete_event(event)):
             newly.append(event)
     gap = None
     existing_major = any(

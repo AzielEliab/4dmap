@@ -12,6 +12,7 @@ Author: Aziel Eliab. Spec: AZNEWS-DAILY-1.0. Draft only. No production merge or 
 - Golden vectors `4DM-RECEIPT-V1`, `4DM-CROSS-LATTICE-V1`, and `4DM-PATTERN-AZCONSEQUENCE-V1` stay unchanged.
 - Import and sync recompute `event_id` and refuse forged rows. Local POST `/v1/` requires loopback Host, optional loopback Origin, and JSON Content-Type. Query integers refuse non-integers. Live items stay in the live window or the current backfill window. Hosted import/sync refuse. Source URLs are http/https only. The hosted proxy requires the `AZIEL_RUNTIME` binding and JSON upstream.
 - Import, sync, and read validate every stored event field, including categories, geo, window order, title identity, and source URLs. Import and sync run identity scanning. Live items dated from the fixed anchor through today stay live. An existing major event in the backfill window does not write an empty coverage gap. Malformed URLs and Unicode week digits refuse cleanly.
+- Write and read validators match: `primary_source` may name any listed outlet, local inserts run the full event validator, Unicode titles keep a non-empty normalized form, punctuation-only titles refuse, unhashable `origin` values refuse, and imported events reject extra keys plus inconsistent windows.
 
 ## Unreleased — Workbench 2.0 UI and map views
 

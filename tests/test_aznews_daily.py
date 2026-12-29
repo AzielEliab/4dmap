@@ -835,3 +835,126 @@ def test_r2_p3_malformed_url_and_unicode_week(tmp_path, monkeypatch, capsys) -> 
     captured = capsys.readouterr()
     assert "Traceback" not in captured.err
     assert "Traceback" not in captured.out
+
+
+def test_r3_primary_source_any_listed_outlet(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("FOURDMAP_AZNEWS_DB", str(tmp_path / "primary.sqlite"))
+    reset_aznews_daily_store()
+    first = news_daily_run(
+        {
+            "now": "2026-12-29T12:00:00Z",
+            "anchor": "2026-12-29",
+            "items": [
+                {
+                    "title": "Parliament passes national budget",
+                    "date": "2026-12-29",
+                    "primary_source": "Reuters",
+                    "wording": "The national parliament passed a federal budget.",
+                    "sources": [
+                        {"outlet": "Associated Press", "url": "https://example.test/ap", "title": "Budget", "published": "2026-12-29"},
+                        {"outlet": "Reuters", "url": "https://example.test/r", "title": "Budget", "published": "2026-12-29"},
+                    ],
+                }
+            ],
+            "fixtures": [],
+        }
+    )
+    assert first["ok"] is True
+    listed = news_events_list({})
+    assert listed["n"] >= 1
+    assert listed["events"][0]["primary_source"] == "reuters"
+    second = news_daily_run({"now": "2026-12-30T12:00:00Z", "items": [], "fixtures": []})
+    assert second["ok"] is True
+    assert news_events_list({})["n"] >= 1
+
+
+def test_r3_non_latin_and_punctuation_titles(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("FOURDMAP_AZNEWS_DB", str(tmp_path / "cjk.sqlite"))
+    reset_aznews_daily_store()
+    result = news_daily_run(
+        {
+            "now": "2026-12-29T12:00:00Z",
+            "anchor": "2026-12-29",
+            "items": [
+                {
+                    "title": "国会通过国家预算",
+                    "date": "2026-12-29",
+                    "primary_source": "xinhua",
+                    "wording": "国会通过国家预算",
+                }
+            ],
+            "fixtures": [],
+        }
+    )
+    assert result["ok"] is True
+    listed = news_events_list({})
+    assert listed["n"] == 1
+    assert listed["events"][0]["canonical_title_norm"] == "国会通过国家预算"
+    with pytest.raises(CardError) as caught:
+        news_daily_run(
+            {
+                "now": "2026-12-30T12:00:00Z",
+                "items": [
+                    {
+                        "title": "!!!",
+                        "date": "2026-12-30",
+                        "primary_source": "desk",
+                        "wording": "punctuation only",
+                    }
+                ],
+                "fixtures": [],
+            }
+        )
+    assert caught.value.code == "AZNEWS_EVENT"
+    assert news_events_list({})["n"] == 1
+
+
+def test_r3_origin_window_and_extra_keys(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("FOURDMAP_AZNEWS_DB", str(tmp_path / "keys.sqlite"))
+    monkeypatch.setenv("FOURDMAP_LATTICE", str(tmp_path / "lattice.json"))
+    reset_aznews_daily_store()
+    good = _good_import_event()
+    bad_origin = dict(good)
+    bad_origin["origin"] = ["live"]
+    with pytest.raises(CardError) as origin_err:
+        news_events_import({"events": [bad_origin]})
+    assert origin_err.value.code == "AZNEWS_ORIGIN"
+    reversed_window = dict(good)
+    reversed_window["window"] = {"start": "2026-12-29", "end": "2026-12-22", "week": 1}
+    with pytest.raises(CardError):
+        news_events_import({"events": [reversed_window]})
+    empty_window = dict(good)
+    empty_window["window"] = {"start": "2026-12-22", "end": "2026-12-22", "week": 1}
+    with pytest.raises(CardError):
+        news_events_import({"events": [empty_window]})
+    outside = dict(good)
+    outside["event_date"] = "2026-12-21"
+    outside["event_id"] = __import__("fourdmap.aznews_daily", fromlist=["event_id_for"]).event_id_for(
+        "2026-12-21", outside["canonical_title_norm"], outside["primary_source"]
+    )
+    with pytest.raises(CardError) as outside_err:
+        news_events_import({"events": [outside]})
+    assert outside_err.value.code == "AZNEWS_WINDOW"
+    extra = dict(good)
+    extra["note"] = "unexpected"
+    with pytest.raises(CardError) as extra_err:
+        news_events_import({"events": [extra]})
+    assert extra_err.value.code == "AZNEWS_ITEM"
+    httpd = make_server(port=0)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    port = httpd.server_address[1]
+    try:
+        status, body = _post(
+            port,
+            "/v1/news_events_import",
+            json.dumps({"events": [bad_origin]}).encode("utf-8"),
+            {"Content-Type": "application/json"},
+        )
+        assert status == 400
+        assert body.get("ok") is False
+        assert "TypeError" not in json.dumps(body)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert news_events_list({})["n"] == 0
