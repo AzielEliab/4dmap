@@ -282,6 +282,51 @@ def _impact_int(value: Any) -> int:
     return value
 
 
+def _source_url(raw: Any) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    parsed = urlparse(text)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise CardError("AZNEWS_SOURCE", "source url must use the http or https scheme")
+    return text
+
+
+def _query_int(value: Any, name: str, *, minimum: int | None = None, maximum: int | None = None) -> int:
+    if isinstance(value, bool) or isinstance(value, (list, dict, float)):
+        raise CardError("AZNEWS_QUERY", f"{name} must be an integer")
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, str) and value.strip() and value.strip().lstrip("-").isdigit():
+        number = int(value.strip())
+    else:
+        raise CardError("AZNEWS_QUERY", f"{name} must be an integer")
+    if minimum is not None and number < minimum:
+        raise CardError("AZNEWS_QUERY", f"{name} must be >= {minimum}")
+    if maximum is not None and number > maximum:
+        raise CardError("AZNEWS_QUERY", f"{name} must be <= {maximum}")
+    return number
+
+
+def _score_value(raw: Any) -> Any:
+    if raw in (None, ""):
+        return None
+    if isinstance(raw, bool) or isinstance(raw, (list, dict)):
+        raise CardError("AZNEWS_SCORE", "score must be a number or decimal string")
+    if isinstance(raw, float):
+        return _decimal_or_none(raw, "score")
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, str):
+        return _decimal_or_none(raw, "score")
+    raise CardError("AZNEWS_SCORE", "score must be a number or decimal string")
+
+
+def _refuse_hosted_write() -> None:
+    if os.environ.get("FOURDMAP_HOSTED") == "1":
+        raise CardError("REMOTE_WRITE_OFF", "hosted/remote writes are disabled unless authorized=true and confirm=true")
+
+
 def _sources(raw: Any) -> list[dict[str, Any]]:
     if raw in (None, ""):
         return []
@@ -293,7 +338,7 @@ def _sources(raw: Any) -> list[dict[str, Any]]:
             raise CardError("AZNEWS_SOURCE", "each source must be an object")
         item = {
             "outlet": str(row.get("outlet") or row.get("source") or "").strip(),
-            "url": str(row.get("url") or "").strip(),
+            "url": _source_url(row.get("url")),
             "title": str(row.get("title") or "").strip(),
             "published": str(row.get("published") or row.get("date") or "").strip(),
         }
@@ -440,15 +485,8 @@ def build_event(
         "title": title,
         "canonical_title_norm": title_norm,
         "primary_source": primary,
-        "score": payload.get("score") if not isinstance(payload.get("score"), float) else None,
+        "score": _score_value(payload.get("score")),
     }
-    if isinstance(payload.get("score"), float):
-        # Keep evidence score off the JCS-hashed identity. Store as decimal string.
-        event["score"] = _decimal_or_none(payload.get("score"), "score")
-    elif payload.get("score") in (None, ""):
-        event["score"] = None
-    else:
-        event["score"] = payload.get("score") if isinstance(payload.get("score"), int) else str(payload.get("score"))
     # Refuse floats anywhere in the stored event document.
     jcs_dumps({k: v for k, v in event.items() if k != "score" or not isinstance(v, float)})
     _refuse_floats(event)
@@ -471,23 +509,92 @@ def sort_events(events: list[dict[str, Any]], sort: str = "date") -> list[dict[s
     mode = str(sort or "date").strip().lower()
     if mode not in {"date", "impact"}:
         raise CardError("AZNEWS_SORT", "sort must be date or impact")
+    checked = [_checked_event_row(row) for row in events]
     if mode == "impact":
-        return sorted(events, key=lambda row: (-int(row["impact"]), _neg_date(row["event_date"]), row["event_id"]))
-    return sorted(events, key=lambda row: (_neg_date(row["event_date"]), -int(row["impact"]), row["event_id"]))
+        return sorted(checked, key=lambda row: (-int(row["impact"]), _neg_date(row["event_date"]), row["event_id"]))
+    return sorted(checked, key=lambda row: (_neg_date(row["event_date"]), -int(row["impact"]), row["event_id"]))
 
 
 def _neg_date(value: str) -> tuple[int, int, int]:
-    year, month, day = (int(part) for part in value.split("-"))
+    try:
+        year, month, day = (int(part) for part in str(value).split("-"))
+    except (TypeError, ValueError) as exc:
+        raise CardError("AZNEWS_CLOCK", "event_date must be ISO UTC YYYY-MM-DD") from exc
     return (-year, -month, -day)
 
 
+def _checked_event_row(row: Any) -> dict[str, Any]:
+    if not isinstance(row, dict):
+        raise CardError("AZNEWS_ITEM", "stored event row is malformed")
+    try:
+        event_date = _iso_date(row.get("event_date"))
+        impact = _impact_int(row.get("impact"))
+        event_id = str(row.get("event_id") or "")
+        origin = str(row.get("origin") or "")
+        window = row.get("window")
+    except CardError:
+        raise
+    except (TypeError, ValueError, KeyError) as exc:
+        raise CardError("AZNEWS_ITEM", "stored event row is malformed") from exc
+    if not event_id or origin not in {"live", "backfill"} or not isinstance(window, dict):
+        raise CardError("AZNEWS_ITEM", "stored event row is malformed")
+    checked = dict(row)
+    checked["event_date"] = event_date
+    checked["impact"] = impact
+    checked["event_id"] = event_id
+    return checked
+
+
+def validate_imported_event(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise CardError("AZNEWS_ITEM", "imported events must be objects")
+    _refuse_floats(raw)
+    if raw.get("spec") != SPEC:
+        raise CardError("AZNEWS_SPEC", "imported event spec must be AZNEWS-DAILY-1.0")
+    event_date = _iso_date(raw.get("event_date"))
+    origin = str(raw.get("origin") or "")
+    if origin not in {"live", "backfill"}:
+        raise CardError("AZNEWS_ORIGIN", "origin must be live or backfill")
+    impact = _impact_int(raw.get("impact"))
+    window = raw.get("window")
+    if not isinstance(window, dict):
+        raise CardError("AZNEWS_WINDOW", "window must be an object with start, end, and week")
+    start = _iso_date(window.get("start"))
+    end = _iso_date(window.get("end"))
+    week = window.get("week")
+    if isinstance(week, bool) or not isinstance(week, int) or week < 0:
+        raise CardError("AZNEWS_WINDOW", "window.week must be an integer >= 0")
+    title_norm = str(raw.get("canonical_title_norm") or "").strip() or canonical_title_norm(raw.get("title"))
+    primary = str(raw.get("primary_source") or "").strip()
+    if not title_norm or not primary:
+        raise CardError("AZNEWS_EVENT", "imported event needs canonical_title_norm and primary_source")
+    expected = event_id_for(event_date, title_norm, primary)
+    got = str(raw.get("event_id") or "")
+    if got != expected:
+        raise CardError("AZNEWS_EVENT_ID", "event_id does not match the canonical JCS hash")
+    sources = _sources(raw.get("sources") if raw.get("sources") is not None else [])
+    checked = dict(raw)
+    checked["event_date"] = event_date
+    checked["origin"] = origin
+    checked["impact"] = impact
+    checked["window"] = {"start": start, "end": end, "week": week}
+    checked["canonical_title_norm"] = title_norm
+    checked["primary_source"] = primary
+    checked["event_id"] = expected
+    checked["sources"] = sources
+    if "score" in raw:
+        checked["score"] = _score_value(raw.get("score"))
+    _refuse_floats(checked)
+    return checked
+
+
 def filter_events(events: list[dict[str, Any]], payload: dict[str, Any]) -> list[dict[str, Any]]:
-    rows = list(events)
+    rows = [_checked_event_row(row) for row in events]
     if payload.get("min_impact") not in (None, ""):
-        minimum = _impact_int(int(payload["min_impact"]) if not isinstance(payload["min_impact"], bool) else payload["min_impact"])
+        minimum = _impact_int(_query_int(payload["min_impact"], "min_impact", minimum=1, maximum=5))
         rows = [row for row in rows if int(row["impact"]) >= minimum]
     if payload.get("max_impact") not in (None, ""):
-        maximum = _impact_int(int(payload["max_impact"]) if not isinstance(payload["max_impact"], bool) else payload["max_impact"])
+        maximum = _impact_int(_query_int(payload["max_impact"], "max_impact", minimum=1, maximum=5))
         rows = [row for row in rows if int(row["impact"]) <= maximum]
     origin = str(payload.get("origin") or "").strip().lower()
     if origin:
@@ -501,11 +608,19 @@ def filter_events(events: list[dict[str, Any]], payload: dict[str, Any]) -> list
         rows = [row for row in rows if category in (row.get("categories") or [])]
     week = payload.get("week")
     if week not in (None, ""):
-        week_n = int(week)
-        rows = [row for row in rows if int((row.get("window") or {}).get("week") or 0) == week_n]
+        week_n = _query_int(week, "week", minimum=0)
+        kept = []
+        for row in rows:
+            window = row.get("window") if isinstance(row.get("window"), dict) else {}
+            stored_week = window.get("week")
+            if isinstance(stored_week, bool) or not isinstance(stored_week, int):
+                raise CardError("AZNEWS_ITEM", "stored event row is malformed")
+            if stored_week == week_n:
+                kept.append(row)
+        rows = kept
     issue_id = str(payload.get("issue_id") or payload.get("issue") or "").strip()
     if issue_id:
-        linked = {link["event_id"] for link in daily_store().issue_links() if link.get("issue_id") == issue_id}
+        linked = {link["event_id"] for link in daily_store().issue_links() if isinstance(link, dict) and link.get("issue_id") == issue_id}
         rows = [row for row in rows if row.get("event_id") in linked]
     return rows
 
@@ -588,7 +703,14 @@ class AznewsStore:
 
     def events(self) -> list[dict[str, Any]]:
         rows = self.conn.execute("SELECT body FROM events").fetchall()
-        return [json.loads(row["body"]) for row in rows]
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                body = json.loads(row["body"])
+            except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                raise CardError("AZNEWS_ITEM", "stored event row is malformed") from exc
+            out.append(_checked_event_row(body))
+        return out
 
     def append_annotation(self, event_id: str, body: dict[str, Any]) -> None:
         _refuse_floats(body)
@@ -931,40 +1053,54 @@ def ensure_anchor(store: AznewsStore, payload: dict[str, Any], today: str, recor
 
 def news_daily_run(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     payload = payload or {}
-    if os.environ.get("FOURDMAP_HOSTED") == "1":
-        raise CardError("REMOTE_WRITE_OFF", "hosted/remote writes are disabled unless authorized=true and confirm=true")
+    _refuse_hosted_write()
     store = daily_store()
     moment = _utc_now(payload)
     recorded_at = _rfc3339(moment)
     today = moment.date().isoformat()
     meta = ensure_anchor(store, payload, today, recorded_at)
     live_win = live_window(today)
+    week = _query_int(meta.get("next_week") or 1, "next_week", minimum=1)
+    window = week_window(str(meta["anchor"]), week)
     live_items = list(payload.get("items") or payload.get("live_items") or [])
     stored_live = []
+    deferred_backfill: list[dict[str, Any]] = []
     for raw in live_items:
         if not isinstance(raw, dict):
             raise CardError("AZNEWS_ITEM", "live items must be objects")
-        event = build_event(raw, origin="live", window=live_win, recorded_at=recorded_at)
-        store.insert_event(event)
-        stored_live.append(event)
+        day = _iso_date(raw.get("event_date") or raw.get("date") or raw.get("published"))
+        if _in_half_open(day, live_win):
+            event = build_event(raw, origin="live", window=live_win, recorded_at=recorded_at)
+            store.insert_event(event)
+            stored_live.append(event)
+        elif _in_half_open(day, window):
+            deferred_backfill.append(raw)
+        else:
+            raise CardError(
+                "AZNEWS_WINDOW",
+                "live items must fall in the live window, or in the current backfill window",
+            )
     # Reclassify already stored live rows into the current-issue registry.
     live_now = [row for row in store.events() if row.get("origin") == "live"]
     issues = _cluster_issues(live_now, recorded_at)
     for issue in issues:
         store.append_issue(issue)
-    week = int(meta.get("next_week") or 1)
-    window = week_window(str(meta["anchor"]), week)
     archive = fetch_archive_window(window, payload)
     local_extra = []
     for raw in archive["items"]:
+        local_extra.append(raw)
+    for raw in deferred_backfill:
         local_extra.append(raw)
     for raw in payload.get("stored_items") or []:
         if isinstance(raw, dict):
             local_extra.append(raw)
     candidates = []
+    stored_live_ids = {row["event_id"] for row in store.events() if row.get("origin") == "live"}
     for raw in _local_items_for_window(store, window, local_extra):
         if raw.get("spec") == SPEC and raw.get("event_id"):
-            event = raw
+            event = _checked_event_row(raw)
+            if event.get("origin") == "live" or event["event_id"] in stored_live_ids:
+                continue
         else:
             event = build_event(raw, origin="backfill", window=window, recorded_at=recorded_at)
         if int(event["impact"]) >= MAJOR_IMPACT and _in_half_open(event["event_date"], window):
@@ -973,31 +1109,22 @@ def news_daily_run(payload: dict[str, Any] | None = None) -> dict[str, Any]:
             event["window"] = window
             candidates.append(event)
     clustered = _cluster_backfill(candidates)
-    persisted = []
+    newly = []
     for event in clustered:
+        if event["event_id"] in stored_live_ids:
+            continue
         if store.insert_event(event):
-            persisted.append(event)
-        else:
-            persisted.append(event)
+            newly.append(event)
     gap = None
-    if not archive["ok"] and not clustered:
+    if not newly:
         gap = {
             "spec": SPEC,
             "week": week,
             "window": window,
-            "status": archive["status"],
-            "note": archive["note"],
-            "fabricated": False,
-            "recorded_at": recorded_at,
-        }
-        store.append_gap(week, gap)
-    elif not clustered:
-        gap = {
-            "spec": SPEC,
-            "week": week,
-            "window": window,
-            "status": "empty",
-            "note": "No major events (impact >= 3) were present for this window. No events were invented.",
+            "status": archive["status"] if not archive["ok"] else "empty",
+            "note": archive["note"]
+            if not archive["ok"]
+            else "No major events (impact >= 3) were newly inserted for this window. No events were invented.",
             "fabricated": False,
             "recorded_at": recorded_at,
         }
@@ -1033,7 +1160,7 @@ def news_daily_run(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         "week_committed": week,
         "next_week": week + 1,
         "live_classified": len(stored_live),
-        "backfill_persisted": len(clustered),
+        "backfill_persisted": len(newly),
         "coverage_gap": gap,
         "issues": store.latest_issues(),
         "links": links,
@@ -1105,15 +1232,14 @@ def news_issues_list(payload: dict[str, Any] | None = None) -> dict[str, Any]:
 
 def news_events_import(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     payload = payload or {}
+    _refuse_hosted_write()
     store = daily_store()
     imported = 0
+    checked_events = []
     for raw in payload.get("events") or []:
-        if not isinstance(raw, dict):
-            raise CardError("AZNEWS_ITEM", "imported events must be objects")
-        _refuse_floats(raw)
-        if raw.get("spec") != SPEC:
-            raise CardError("AZNEWS_SPEC", "imported event spec must be AZNEWS-DAILY-1.0")
-        if store.insert_event(raw):
+        checked_events.append(validate_imported_event(raw))
+    for event in checked_events:
+        if store.insert_event(event):
             imported += 1
     points = []
     for raw in payload.get("points") or payload.get("cross_points") or []:
@@ -1134,6 +1260,7 @@ def sync_from_runtime(
     payload: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     payload = payload or {}
+    _refuse_hosted_write()
     parsed = urlparse(str(base_url or "").rstrip("/"))
     if parsed.scheme not in {"https", "http"} or not parsed.netloc:
         raise CardError("SYNC_REFUSE", "runtime base_url must be an http(s) URL")

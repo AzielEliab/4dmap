@@ -1,6 +1,6 @@
 /**
  * Read-only AZNEWS-DAILY-1.0 proxy. Hosted worker stays stateless.
- * Writes fail closed. GET uses the AZIEL_RUNTIME service binding.
+ * Writes fail closed. GET uses the AZIEL_RUNTIME service binding only.
  * Author: Aziel Eliab only.
  */
 
@@ -49,11 +49,16 @@ function runtimeOrigin(env) {
   return "https://aziel-runtime.vibelock.workers.dev";
 }
 
+function isJsonContentType(value) {
+  const ctype = String(value || "").split(";", 1)[0].trim().toLowerCase();
+  return ctype === "application/json";
+}
+
 export async function handleAznewsDailyProxy(request, url, env) {
   const path = normalizePath(url.pathname);
   if (!AZNEWS_PATHS.has(path)) return null;
   if (request.method === "OPTIONS") {
-    return new Response(null, { status: 204, headers: corsHeaders() });
+    return new Response(null, { status: 204, headers: { ...corsHeaders(), "X-Content-Type-Options": "nosniff" } });
   }
   if (request.method !== "GET" && request.method !== "HEAD") {
     return json(
@@ -67,25 +72,64 @@ export async function handleAznewsDailyProxy(request, url, env) {
       405,
     );
   }
-  const target = runtimeOrigin(env) + path + (url.search || "");
   const bind = runtimeService(env);
+  if (!bind) {
+    return json(
+      {
+        ok: false,
+        refused: true,
+        code: "AZNEWS_PROXY_UNBOUND",
+        stored: false,
+        message: "AZIEL_RUNTIME service binding is required. Public fetch fallback is refused.",
+      },
+      503,
+    );
+  }
+  const target = runtimeOrigin(env) + path + (url.search || "");
   try {
     const init = {
       method: "GET",
       headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
     };
-    const res = bind ? await bind.fetch(target, init) : await fetch(target, init);
+    const res = await bind.fetch(target, init);
+    if (!isJsonContentType(res.headers.get("Content-Type"))) {
+      return json(
+        {
+          ok: false,
+          refused: true,
+          code: "AZNEWS_PROXY_FAIL",
+          stored: false,
+          message: "Runtime AZNews proxy failed closed.",
+        },
+        502,
+      );
+    }
     const body = await res.text();
+    try {
+      JSON.parse(body);
+    } catch {
+      return json(
+        {
+          ok: false,
+          refused: true,
+          code: "AZNEWS_PROXY_FAIL",
+          stored: false,
+          message: "Runtime AZNews proxy failed closed.",
+        },
+        502,
+      );
+    }
     return new Response(request.method === "HEAD" ? null : body, {
       status: res.status,
       headers: {
-        "Content-Type": res.headers.get("Content-Type") || "application/json; charset=utf-8",
+        "Content-Type": "application/json; charset=utf-8",
         "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
         "X-Aznews-Proxy": "AZIEL_RUNTIME",
         ...corsHeaders(),
       },
     });
-  } catch (err) {
+  } catch {
     return json(
       {
         ok: false,
@@ -93,7 +137,6 @@ export async function handleAznewsDailyProxy(request, url, env) {
         code: "AZNEWS_PROXY_FAIL",
         stored: false,
         message: "Runtime AZNews proxy failed closed.",
-        detail: String(err && err.message ? err.message : err),
       },
       502,
     );

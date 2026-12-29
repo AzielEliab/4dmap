@@ -361,6 +361,8 @@ host: str = LOOPBACK, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
                     self._json(200, news_events_list(payload))
                 except CardError as err:
                     self._json(400, err.as_dict())
+                except (TypeError, ValueError, KeyError):
+                    self._json(400, {"ok": False, "refused": True, "code": "AZNEWS_QUERY", "message": "news event query is malformed"})
                 return
             if path == "/v1/aznews/backfill":
                 try:
@@ -395,7 +397,7 @@ host: str = LOOPBACK, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
 
         def do_POST(self) -> None:  # noqa: N802
             path = urlparse(self.path).path
-            if path.startswith("/v1/ui"):
+            if path.startswith("/v1/"):
                 blocked = self._ui_post_guard()
                 if blocked:
                     self._json(blocked[0], blocked[1])

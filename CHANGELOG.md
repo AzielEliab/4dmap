@@ -10,6 +10,7 @@ Author: Aziel Eliab. Spec: AZNEWS-DAILY-1.0. Draft only. No production merge or 
 - Current-issue links use relation `related_context` and do not claim causation.
 - CLI `4dmap news daily|events|backfill-status|issues|sync`. Local `GET /v1/aznews/events|backfill|issues`. Hosted worker proxies those reads through `AZIEL_RUNTIME` and fail-closes writes.
 - Golden vectors `4DM-RECEIPT-V1`, `4DM-CROSS-LATTICE-V1`, and `4DM-PATTERN-AZCONSEQUENCE-V1` stay unchanged.
+- Import and sync recompute `event_id` and refuse forged rows. Local POST `/v1/` requires loopback Host, optional loopback Origin, and JSON Content-Type. Query integers refuse non-integers. Live items stay in the live window or the current backfill window. Hosted import/sync refuse. Source URLs are http/https only. The hosted proxy requires the `AZIEL_RUNTIME` binding and JSON upstream.
 
 ## Unreleased — Workbench 2.0 UI and map views
 
