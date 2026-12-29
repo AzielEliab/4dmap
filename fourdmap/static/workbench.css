@@ -8,7 +8,7 @@ html, body {
 body.workbench-2 {
   position: relative;
   --wb-top: 5.2rem;
-  --wb-time: 5.8rem;
+  --wb-time: 13.5rem;
   --wb-left: 18.5rem;
   --wb-right: 20rem;
   --touch: 44px;
@@ -127,7 +127,42 @@ body.workbench-2 #timeline {
   background: var(--card);
   border-top: 1px solid var(--line);
   z-index: 3;
+  overflow: auto;
+  align-content: flex-start;
 }
+
+#news-events-layer {
+  flex: 1 1 100%;
+  max-height: 7.4rem;
+  overflow: auto;
+}
+#news-events-list {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.2rem;
+}
+#news-events-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: baseline;
+}
+.impact-badge {
+  display: inline-block;
+  min-width: 1.4rem;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 0.4rem;
+  font-variant-numeric: tabular-nums;
+}
+.impact-badge[data-impact="5"] { background: #5a1d1d; color: #ffd4d4; }
+.impact-badge[data-impact="4"] { background: #5a3a12; color: #ffe0b0; }
+.impact-badge[data-impact="3"] { background: #3d3a12; color: #f3edb0; }
+.impact-badge[data-impact="2"] { background: #16344a; color: #cfe8ff; }
+.impact-badge[data-impact="1"] { background: #1d2a1d; color: #d5ead5; }
 
 body.workbench-2 #pin-form,
 body.workbench-2 #pin-card,
@@ -304,7 +339,7 @@ body.workbench-2 .legacy-layers { margin-top: 0.8rem; }
 }
 
 @media (max-width: 360px) {
-  body.workbench-2 { --wb-time: 6.4rem; }
+  body.workbench-2 { --wb-time: 12.5rem; }
   body.workbench-2 header { gap: 0.25rem; }
   body.workbench-2 #search-form { max-width: none; flex-basis: 100%; }
 }

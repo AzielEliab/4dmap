@@ -1,5 +1,6 @@
 import { handleMeshApi } from "./mesh.js";
 import { handleRuntimeApi } from "./runtime.js";
+import { handleAznewsDailyProxy, isAznewsDailyPath } from "./aznews-daily-proxy.js";
 import { DEFAULT_ASSET, HOST, renderHomepage } from "./home.js";
 import { classifyRequest, readBotManagement } from "./classify.js";
 import {
@@ -354,6 +355,11 @@ export default {
 
     const mesh = await handleMeshApi(request, url, env);
     if (mesh) return mesh;
+
+    if (isAznewsDailyPath(url.pathname)) {
+      const proxied = await handleAznewsDailyProxy(request, url, env);
+      if (proxied) return proxied;
+    }
 
     const runtime = await handleRuntimeApi(request, url);
     if (runtime) return runtime;

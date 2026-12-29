@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — AZNEWS-DAILY-1.0 daily news and weekly historical pinning
+
+Author: Aziel Eliab. Spec: AZNEWS-DAILY-1.0. Draft only. No production merge or deploy.
+
+- Standalone daily live news tracking plus a fixed-anchor backwards weekly cursor. Week k covers `[A - 7k days, A - 7(k-1) days)` UTC.
+- Impact is an integer 1..5 (`minor`/`local`/`national`/`multinational`/`global`) from classifier `AZNEWS-IMPACT-1.0`. Evidence `score` stays separate. JCS refuses floats.
+- Major historical backfill pins events with impact >= 3. Empty or offline archives record honest coverage gaps and do not invent events.
+- Current-issue links use relation `related_context` and do not claim causation.
+- CLI `4dmap news daily|events|backfill-status|issues|sync`. Local `GET /v1/aznews/events|backfill|issues`. Hosted worker proxies those reads through `AZIEL_RUNTIME` and fail-closes writes.
+- Golden vectors `4DM-RECEIPT-V1`, `4DM-CROSS-LATTICE-V1`, and `4DM-PATTERN-AZCONSEQUENCE-V1` stay unchanged.
+- Import and sync recompute `event_id` and refuse forged rows. Local POST `/v1/` requires loopback Host, optional loopback Origin, and JSON Content-Type. Query integers refuse non-integers. Live items stay in the live window or the current backfill window. Hosted import/sync refuse. Source URLs are http/https only. The hosted proxy requires the `AZIEL_RUNTIME` binding and JSON upstream.
+- Import, sync, and read validate every stored event field, including categories, geo, window order, title identity, and source URLs. Import and sync run identity scanning. Live items dated from the fixed anchor through today stay live. An existing major event in the backfill window does not write an empty coverage gap. Malformed URLs and Unicode week digits refuse cleanly.
+- Write and read validators match: `primary_source` may name any listed outlet, local inserts run the full event validator, Unicode titles keep a non-empty normalized form, punctuation-only titles refuse, unhashable `origin` values refuse, and imported events reject extra keys plus inconsistent windows.
+- `news_sync` strips only the known runtime envelope fields `kind`, `tokens`, `issue_ids`, and `issue_links` before validation. Direct import still refuses those keys. Title normalization matches the shared NFKC + lowercase L/N/M token rule, including combining marks. Live events require `window.week == 0`; backfill events require `window.week >= 1`.
+
 ## Unreleased — Workbench 2.0 UI and map views
 
 Author: Aziel Eliab. Spec: 4DM-WORKBENCH-2.0. Draft only. No production merge or deploy.

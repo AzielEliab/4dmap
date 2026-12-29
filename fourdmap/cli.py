@@ -10,7 +10,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Sequence
 
 from .card import CardError
 from .ops import dispatch
@@ -344,6 +344,31 @@ def _build_parser() -> MapParser:
         parents=[json_flags],
         help="AZNews standalone and 4DMap join status. Does not fetch a feed",
     )
+    p_news = sub.add_parser(
+        "news",
+        parents=[json_flags],
+        help="Daily live news tracking and weekly historical event pinning",
+        description="AZNEWS-DAILY-1.0. Impact is an integer 1..5. Links are related context, not causation.",
+    )
+    news_sub = p_news.add_subparsers(dest="news_cmd", metavar="<news-command>")
+    p_nd = news_sub.add_parser("daily", parents=[json_flags], help="Run the live pass and one weekly backfill step")
+    p_nd.add_argument("--items", default=None, help="JSON file of live news items")
+    p_nd.add_argument("--fixtures", default=None, help="JSON file of archive fixtures for the backfill window")
+    p_nd.add_argument("--now", default=None, help="UTC now as YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ")
+    p_nd.add_argument("--anchor", default=None, help="Optional first-run UTC anchor date")
+    p_nd.add_argument("--network", action="store_true", help="Opt in to public archive fetch")
+    p_ne = news_sub.add_parser("events", parents=[json_flags], help="List stored daily and historical events")
+    p_ne.add_argument("--sort", choices=("date", "impact"), default="date")
+    p_ne.add_argument("--min-impact", dest="min_impact", default=None)
+    p_ne.add_argument("--max-impact", dest="max_impact", default=None)
+    p_ne.add_argument("--origin", choices=("live", "backfill"), default=None)
+    p_ne.add_argument("--category", default=None)
+    p_ne.add_argument("--issue", default=None)
+    p_ne.add_argument("--week", default=None)
+    news_sub.add_parser("backfill-status", parents=[json_flags], help="Show the backwards weekly cursor and coverage gaps")
+    news_sub.add_parser("issues", parents=[json_flags], help="List the current-issues registry")
+    p_ns = news_sub.add_parser("sync", parents=[json_flags], help="Pull verified events and cross-lattice points from runtime")
+    p_ns.add_argument("--runtime-url", dest="runtime_url", default="https://aziel-runtime.vibelock.workers.dev")
     p_azc_status = sub.add_parser(
         "azconsequence-status",
         parents=[json_flags],
@@ -721,6 +746,65 @@ def _build_parser() -> MapParser:
     return parser
 
 
+def _load_json_file(path: str | None) -> Any:
+    if not path:
+        return None
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _run_news(args: argparse.Namespace, as_json: bool) -> int:
+    from .ops import dispatch
+
+    try:
+        cmd = getattr(args, "news_cmd", None) or "events"
+        if cmd == "daily":
+            payload: dict[str, Any] = {}
+            items = _load_json_file(getattr(args, "items", None))
+            fixtures = _load_json_file(getattr(args, "fixtures", None))
+            if items is not None:
+                payload["items"] = items if isinstance(items, list) else items.get("items") or items.get("events") or []
+            if fixtures is not None:
+                payload["fixtures"] = fixtures if isinstance(fixtures, list) else fixtures.get("items") or fixtures.get("fixtures") or []
+            if getattr(args, "now", None):
+                payload["now"] = args.now
+            if getattr(args, "anchor", None):
+                payload["anchor"] = args.anchor
+            if getattr(args, "network", False):
+                payload["network"] = True
+            result = dispatch("news_daily_run", payload)
+        elif cmd == "backfill-status":
+            result = dispatch("news_backfill_status", {})
+        elif cmd == "issues":
+            result = dispatch("news_issues_list", {})
+        elif cmd == "sync":
+            result = dispatch("news_sync", {"runtime_url": getattr(args, "runtime_url", None)})
+        else:
+            payload = {
+                "sort": getattr(args, "sort", None) or "date",
+                "min_impact": getattr(args, "min_impact", None),
+                "max_impact": getattr(args, "max_impact", None),
+                "origin": getattr(args, "origin", None),
+                "category": getattr(args, "category", None),
+                "issue": getattr(args, "issue", None),
+                "week": getattr(args, "week", None),
+            }
+            payload = {key: value for key, value in payload.items() if value not in (None, "")}
+            result = dispatch("news_events_list", payload)
+        return _emit(result, None, as_json, "news")
+    except CliUsage as err:
+        print(err.message, file=sys.stderr)
+        return 2
+    except CardError as err:
+        if as_json:
+            print(json.dumps(err.as_dict(), indent=2))
+        else:
+            print(_refuse_text(err), file=sys.stderr, end="")
+        return 2
+    except (OSError, json.JSONDecodeError) as err:
+        print(str(err), file=sys.stderr)
+        return 2
+
+
 def _run_extension(args: argparse.Namespace, as_json: bool) -> int:
     from .ops import dispatch
 
@@ -927,6 +1011,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command in {"history", "mesh", "cross-lattice", "audit"}:
         return _run_extension(args, as_json)
+
+    if args.command == "news":
+        return _run_news(args, as_json)
 
     if args.command == "shadow":
         from .shadowlinks import load_shadow_links, shadow_text
