@@ -958,3 +958,90 @@ def test_r3_origin_window_and_extra_keys(tmp_path, monkeypatch) -> None:
         httpd.shutdown()
         httpd.server_close()
     assert news_events_list({})["n"] == 0
+
+
+def test_r4_news_sync_projects_runtime_envelope(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("FOURDMAP_AZNEWS_DB", str(tmp_path / "sync-env.sqlite"))
+    reset_aznews_daily_store()
+    runtime_event = dict(_good_import_event())
+    runtime_event.update(
+        {
+            "kind": "aznews-daily-event",
+            "tokens": ["parliament", "budget"],
+            "issue_ids": ["iss-demo"],
+            "issue_links": [{"issue_id": "iss-demo", "relation": "related_context"}],
+        }
+    )
+    synced = sync_from_runtime(
+        "https://aziel-runtime.vibelock.workers.dev",
+        payload={"events_response": {"events": [runtime_event]}, "lattice_response": {"points": []}},
+    )
+    assert synced["ok"] is True
+    assert synced["imported"] == 1
+    listed = news_events_list({})
+    assert listed["n"] == 1
+    assert "kind" not in listed["events"][0]
+    unknown = dict(runtime_event)
+    unknown["mystery"] = True
+    with pytest.raises(CardError) as caught:
+        sync_from_runtime(
+            "https://aziel-runtime.vibelock.workers.dev",
+            payload={"events_response": {"events": [unknown]}, "lattice_response": {"points": []}},
+        )
+    assert caught.value.code == "AZNEWS_ITEM"
+    with pytest.raises(CardError) as direct:
+        news_events_import({"events": [runtime_event]})
+    assert direct.value.code == "AZNEWS_ITEM"
+
+
+def test_r4_unicode_title_norm_and_event_ids() -> None:
+    from fourdmap.aznews_daily import canonical_title_norm, event_id_for
+
+    assert canonical_title_norm("Parliament passes national budget") == "parliament passes national budget"
+    assert golden_event_id() == GOLDEN_EVENT_ID
+    assert canonical_title_norm("Café society election") == "café society election"
+    assert canonical_title_norm("国会通过国家预算") == "国会通过国家预算"
+    assert canonical_title_norm("हिन्दी समाचार") == "हिन्दी समाचार"
+    cafe_id = event_id_for("2026-12-22", "café society election", "reuters")
+    cjk_id = event_id_for("2026-12-22", "国会通过国家预算", "reuters")
+    hindi_id = event_id_for("2026-12-22", "हिन्दी समाचार", "reuters")
+    assert cafe_id == "ev-cd736477b0887265"
+    assert cjk_id == "ev-d8e9b3609a90210e"
+    assert hindi_id == "ev-631cfaa16e1cf2a9"
+    cafe = build_event(
+        {
+            "title": "Café society election",
+            "date": "2026-12-22",
+            "primary_source": "reuters",
+            "wording": "Café society election coverage.",
+        },
+        origin="backfill",
+        window=week_window("2026-12-29", 1),
+        recorded_at="2026-12-29T12:00:00Z",
+    )
+    assert cafe["canonical_title_norm"] == "café society election"
+    assert cafe["event_id"] == cafe_id
+
+
+def test_r4_live_origin_requires_week_zero() -> None:
+    live = build_event(
+        {
+            "title": "Parliament passes national budget",
+            "date": "2026-12-29",
+            "primary_source": "reuters",
+            "wording": "The national parliament passed a federal budget.",
+        },
+        origin="live",
+        window=live_window("2026-12-29"),
+        recorded_at="2026-12-29T12:00:00Z",
+    )
+    bad = dict(live)
+    bad["window"] = {"start": "2026-12-22", "end": "2026-12-29", "week": 1}
+    with pytest.raises(CardError) as caught:
+        validate_imported_event(bad)
+    assert caught.value.code == "AZNEWS_WINDOW"
+    backfill = dict(_good_import_event())
+    backfill["window"] = {"start": "2026-12-29", "end": "2026-12-30", "week": 0}
+    with pytest.raises(CardError) as backfill_err:
+        validate_imported_event(backfill)
+    assert backfill_err.value.code == "AZNEWS_WINDOW"

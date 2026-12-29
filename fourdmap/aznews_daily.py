@@ -128,7 +128,7 @@ STOPWORDS = frozenset(
 _DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _DECIMAL_RE = re.compile(r"^-?(?:0|[1-9]\d*)(?:\.\d+)?$")
 _TOKEN_RE = re.compile(r"[a-z0-9]{4,}")
-_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
+RUNTIME_ENVELOPE_KEYS = frozenset({"kind", "tokens", "issue_ids", "issue_links"})
 EVENT_KEYS = frozenset(
     {
         "spec",
@@ -222,8 +222,27 @@ def _iso_date(value: Any) -> str:
 
 
 def canonical_title_norm(title: Any) -> str:
-    text = unicodedata.normalize("NFKC", str(title or "")).casefold()
-    return " ".join(_WORD_RE.findall(text))
+    """Match JS: String(title).normalize("NFKC").toLowerCase() then L/N/M tokens."""
+    text = unicodedata.normalize("NFKC", str(title or "")).lower()
+    tokens: list[str] = []
+    current: list[str] = []
+    for ch in text:
+        if unicodedata.category(ch)[0] in {"L", "N", "M"}:
+            current.append(ch)
+            continue
+        if current:
+            tokens.append("".join(current))
+            current = []
+    if current:
+        tokens.append("".join(current))
+    return " ".join(tokens)
+
+
+def project_runtime_event(raw: Any) -> Any:
+    """Strip only the four known aziel-runtime envelope fields before validation."""
+    if not isinstance(raw, dict):
+        return raw
+    return {key: value for key, value in raw.items() if key not in RUNTIME_ENVELOPE_KEYS}
 
 
 def _haystack(*parts: Any) -> str:
@@ -627,6 +646,10 @@ def _validate_complete_event(raw: Any) -> dict[str, Any]:
         raise CardError("AZNEWS_IMPACT", "impact_reasons must be a list of strings")
     categories = _validate_categories(raw.get("categories"))
     window = _validate_window(raw.get("window"))
+    if origin == "live" and window["week"] != 0:
+        raise CardError("AZNEWS_WINDOW", "live events require window.week == 0")
+    if origin == "backfill" and window["week"] < 1:
+        raise CardError("AZNEWS_WINDOW", "backfill events require window.week >= 1")
     if origin == "backfill":
         if not (window["start"] <= event_date < window["end"]):
             raise CardError("AZNEWS_WINDOW", "backfill event_date must fall in [start, end)")
@@ -1409,7 +1432,8 @@ def sync_from_runtime(
     elif isinstance(lattice_body, list):
         raw_points = lattice_body
     flat_points = [flatten_cross_point(point) for point in raw_points]
-    imported = news_events_import({"events": raw_events, "points": flat_points})
+    projected_events = [project_runtime_event(row) for row in raw_events]
+    imported = news_events_import({"events": projected_events, "points": flat_points})
     if payload.get("store_points", True) is not False and flat_points:
         from .ext_ops import history_engine
 
