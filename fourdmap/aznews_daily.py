@@ -286,7 +286,10 @@ def _source_url(raw: Any) -> str:
     text = str(raw or "").strip()
     if not text:
         return ""
-    parsed = urlparse(text)
+    try:
+        parsed = urlparse(text)
+    except ValueError as exc:
+        raise CardError("AZNEWS_SOURCE", "source url is malformed") from exc
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise CardError("AZNEWS_SOURCE", "source url must use the http or https scheme")
     return text
@@ -297,8 +300,11 @@ def _query_int(value: Any, name: str, *, minimum: int | None = None, maximum: in
         raise CardError("AZNEWS_QUERY", f"{name} must be an integer")
     if isinstance(value, int):
         number = value
-    elif isinstance(value, str) and value.strip() and value.strip().lstrip("-").isdigit():
-        number = int(value.strip())
+    elif isinstance(value, str) and re.fullmatch(r"-?\d+", value.strip() or ""):
+        try:
+            number = int(value.strip())
+        except ValueError as exc:
+            raise CardError("AZNEWS_QUERY", f"{name} must be an integer") from exc
     else:
         raise CardError("AZNEWS_QUERY", f"{name} must be an integer")
     if minimum is not None and number < minimum:
@@ -523,69 +529,136 @@ def _neg_date(value: str) -> tuple[int, int, int]:
     return (-year, -month, -day)
 
 
+def _require_str(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise CardError("AZNEWS_ITEM", f"{name} must be a non-empty string")
+    return value.strip()
+
+
+def _validate_categories(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        raise CardError("AZNEWS_CATEGORY", "categories must be a list of Pattern Mesh domain codes")
+    out: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item or item not in DOMAIN_SET:
+            raise CardError("AZNEWS_CATEGORY", "categories must be Pattern Mesh domain code strings")
+        out.append(item)
+    if out != sorted(out) or len(out) != len(set(out)):
+        raise CardError("AZNEWS_CATEGORY", "categories must be a sorted unique list of domain codes")
+    return out
+
+
+def _validate_geo(raw: Any) -> dict[str, Any] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise CardError("AZNEWS_GEO", "geo must be null or an object with decimal-string lat/lon")
+    lat = raw.get("lat")
+    lon = raw.get("lon")
+    if lat is not None and not isinstance(lat, str):
+        raise CardError("AZNEWS_GEO", "geo.lat must be a decimal string or null")
+    if lon is not None and not isinstance(lon, str):
+        raise CardError("AZNEWS_GEO", "geo.lon must be a decimal string or null")
+    lat_s = _decimal_or_none(lat, "lat")
+    lon_s = _decimal_or_none(lon, "lon")
+    if (lat_s is None) != (lon_s is None):
+        raise CardError("AZNEWS_GEO", "lat and lon must be supplied together")
+    return {"lat": lat_s, "lon": lon_s}
+
+
+def _validate_window(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise CardError("AZNEWS_WINDOW", "window must be an object with start, end, and week")
+    start = _iso_date(raw.get("start"))
+    end = _iso_date(raw.get("end"))
+    if start > end:
+        raise CardError("AZNEWS_WINDOW", "window.start must be <= window.end")
+    week = raw.get("week")
+    if isinstance(week, bool) or not isinstance(week, int) or week < 0:
+        raise CardError("AZNEWS_WINDOW", "window.week must be an integer >= 0")
+    return {"start": start, "end": end, "week": week}
+
+
+def _validate_complete_event(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise CardError("AZNEWS_ITEM", "event must be an object")
+    scan_identity(raw)
+    _refuse_floats(raw)
+    if raw.get("spec") != SPEC:
+        raise CardError("AZNEWS_SPEC", "event spec must be AZNEWS-DAILY-1.0")
+    event_date = _iso_date(raw.get("event_date"))
+    origin = raw.get("origin")
+    if origin not in {"live", "backfill"}:
+        raise CardError("AZNEWS_ORIGIN", "origin must be live or backfill")
+    impact = _impact_int(raw.get("impact"))
+    label = raw.get("impact_label")
+    if label != IMPACT_LABELS[impact]:
+        raise CardError("AZNEWS_IMPACT", "impact_label must match impact")
+    reasons = raw.get("impact_reasons")
+    if not isinstance(reasons, list) or any(not isinstance(item, str) or not item for item in reasons):
+        raise CardError("AZNEWS_IMPACT", "impact_reasons must be a list of strings")
+    categories = _validate_categories(raw.get("categories"))
+    window = _validate_window(raw.get("window"))
+    title = _require_str(raw.get("title"), "title")
+    title_norm = _require_str(raw.get("canonical_title_norm"), "canonical_title_norm")
+    if title_norm != canonical_title_norm(title):
+        raise CardError("AZNEWS_EVENT", "canonical_title_norm must match the normalized title")
+    primary = _require_str(raw.get("primary_source"), "primary_source")
+    sources = _sources(raw.get("sources") if raw.get("sources") is not None else [])
+    if sources and sources[0].get("outlet"):
+        expected_primary = canonical_title_norm(sources[0]["outlet"]) or sources[0]["outlet"]
+        if primary != expected_primary and primary != sources[0]["outlet"]:
+            raise CardError("AZNEWS_SOURCE", "primary_source must match sources[0].outlet")
+    geo = _validate_geo(raw.get("geo"))
+    place = raw.get("place")
+    if place is not None and not isinstance(place, str):
+        raise CardError("AZNEWS_ITEM", "place must be a string or null")
+    recorded = validate_recorded_at(raw.get("recorded_at"), code="AZNEWS_CLOCK")
+    expected = event_id_for(event_date, title_norm, primary)
+    got = str(raw.get("event_id") or "")
+    if got != expected:
+        raise CardError("AZNEWS_EVENT_ID", "event_id does not match the canonical JCS hash")
+    checked = dict(raw)
+    checked.update(
+        {
+            "spec": SPEC,
+            "event_id": expected,
+            "origin": origin,
+            "event_date": event_date,
+            "recorded_at": recorded,
+            "impact": impact,
+            "impact_label": IMPACT_LABELS[impact],
+            "impact_reasons": list(reasons),
+            "categories": categories,
+            "window": window,
+            "sources": sources,
+            "place": place,
+            "geo": geo,
+            "title": title,
+            "canonical_title_norm": title_norm,
+            "primary_source": primary,
+        }
+    )
+    if "score" in raw:
+        checked["score"] = _score_value(raw.get("score"))
+    _refuse_floats(checked)
+    return checked
+
+
 def _checked_event_row(row: Any) -> dict[str, Any]:
-    if not isinstance(row, dict):
-        raise CardError("AZNEWS_ITEM", "stored event row is malformed")
     try:
-        event_date = _iso_date(row.get("event_date"))
-        impact = _impact_int(row.get("impact"))
-        event_id = str(row.get("event_id") or "")
-        origin = str(row.get("origin") or "")
-        window = row.get("window")
+        return _validate_complete_event(row)
     except CardError:
         raise
     except (TypeError, ValueError, KeyError) as exc:
         raise CardError("AZNEWS_ITEM", "stored event row is malformed") from exc
-    if not event_id or origin not in {"live", "backfill"} or not isinstance(window, dict):
-        raise CardError("AZNEWS_ITEM", "stored event row is malformed")
-    checked = dict(row)
-    checked["event_date"] = event_date
-    checked["impact"] = impact
-    checked["event_id"] = event_id
-    return checked
 
 
 def validate_imported_event(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise CardError("AZNEWS_ITEM", "imported events must be objects")
-    _refuse_floats(raw)
-    if raw.get("spec") != SPEC:
-        raise CardError("AZNEWS_SPEC", "imported event spec must be AZNEWS-DAILY-1.0")
-    event_date = _iso_date(raw.get("event_date"))
-    origin = str(raw.get("origin") or "")
-    if origin not in {"live", "backfill"}:
-        raise CardError("AZNEWS_ORIGIN", "origin must be live or backfill")
-    impact = _impact_int(raw.get("impact"))
-    window = raw.get("window")
-    if not isinstance(window, dict):
-        raise CardError("AZNEWS_WINDOW", "window must be an object with start, end, and week")
-    start = _iso_date(window.get("start"))
-    end = _iso_date(window.get("end"))
-    week = window.get("week")
-    if isinstance(week, bool) or not isinstance(week, int) or week < 0:
-        raise CardError("AZNEWS_WINDOW", "window.week must be an integer >= 0")
-    title_norm = str(raw.get("canonical_title_norm") or "").strip() or canonical_title_norm(raw.get("title"))
-    primary = str(raw.get("primary_source") or "").strip()
-    if not title_norm or not primary:
-        raise CardError("AZNEWS_EVENT", "imported event needs canonical_title_norm and primary_source")
-    expected = event_id_for(event_date, title_norm, primary)
-    got = str(raw.get("event_id") or "")
-    if got != expected:
-        raise CardError("AZNEWS_EVENT_ID", "event_id does not match the canonical JCS hash")
-    sources = _sources(raw.get("sources") if raw.get("sources") is not None else [])
-    checked = dict(raw)
-    checked["event_date"] = event_date
-    checked["origin"] = origin
-    checked["impact"] = impact
-    checked["window"] = {"start": start, "end": end, "week": week}
-    checked["canonical_title_norm"] = title_norm
-    checked["primary_source"] = primary
-    checked["event_id"] = expected
-    checked["sources"] = sources
-    if "score" in raw:
-        checked["score"] = _score_value(raw.get("score"))
-    _refuse_floats(checked)
-    return checked
+    scan_identity(raw)
+    return _validate_complete_event(raw)
 
 
 def filter_events(events: list[dict[str, Any]], payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1069,7 +1142,8 @@ def news_daily_run(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         if not isinstance(raw, dict):
             raise CardError("AZNEWS_ITEM", "live items must be objects")
         day = _iso_date(raw.get("event_date") or raw.get("date") or raw.get("published"))
-        if _in_half_open(day, live_win):
+        anchor = str(meta["anchor"])
+        if anchor <= day <= today:
             event = build_event(raw, origin="live", window=live_win, recorded_at=recorded_at)
             store.insert_event(event)
             stored_live.append(event)
@@ -1078,7 +1152,7 @@ def news_daily_run(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         else:
             raise CardError(
                 "AZNEWS_WINDOW",
-                "live items must fall in the live window, or in the current backfill window",
+                "live items must fall between the fixed anchor and today, or in the current backfill window",
             )
     # Reclassify already stored live rows into the current-issue registry.
     live_now = [row for row in store.events() if row.get("origin") == "live"]
@@ -1116,7 +1190,11 @@ def news_daily_run(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         if store.insert_event(event):
             newly.append(event)
     gap = None
-    if not newly:
+    existing_major = any(
+        int(row.get("impact") or 0) >= MAJOR_IMPACT and _in_half_open(str(row.get("event_date") or ""), window)
+        for row in store.events()
+    )
+    if not newly and not existing_major:
         gap = {
             "spec": SPEC,
             "week": week,

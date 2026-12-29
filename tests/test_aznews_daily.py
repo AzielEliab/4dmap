@@ -584,8 +584,6 @@ def test_p2_out_of_window_live_item_not_counted_as_backfill(tmp_path, monkeypatc
         }
     )
     assert result["backfill_persisted"] == 0
-    assert result["coverage_gap"] is not None
-    assert result["coverage_gap"]["fabricated"] is False
     stored = news_events_list({})
     assert stored["n"] == 1
     assert stored["events"][0]["origin"] == "live"
@@ -661,3 +659,179 @@ def test_p3_source_urls_http_https_only() -> None:
                 recorded_at="2026-12-22T12:00:00Z",
             )
         assert caught.value.code == "AZNEWS_SOURCE"
+
+
+def _good_import_event() -> dict:
+    return build_event(
+        {
+            "title": "Parliament passes national budget",
+            "date": "2026-12-22",
+            "primary_source": "reuters",
+            "wording": "The national parliament passed a federal budget.",
+            "sources": [
+                {"outlet": "reuters", "url": "https://example.test/r", "title": "Budget", "published": "2026-12-22"},
+            ],
+        },
+        origin="backfill",
+        window=week_window("2026-12-29", 1),
+        recorded_at="2026-12-29T12:00:00Z",
+    )
+
+
+def test_r2_p2_complete_field_validation(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("FOURDMAP_AZNEWS_DB", str(tmp_path / "fields.sqlite"))
+    reset_aznews_daily_store()
+    good = _good_import_event()
+    validate_imported_event(good)
+    bad_categories = dict(good)
+    bad_categories["categories"] = 5
+    with pytest.raises(CardError):
+        news_events_import({"events": [bad_categories]})
+    bad_geo = dict(good)
+    bad_geo["geo"] = "bad"
+    with pytest.raises(CardError):
+        news_events_import({"events": [bad_geo]})
+    reversed_window = dict(good)
+    reversed_window["window"] = {"start": "2026-12-29", "end": "2026-12-22", "week": 1}
+    with pytest.raises(CardError) as window_err:
+        news_events_import({"events": [reversed_window]})
+    assert window_err.value.code == "AZNEWS_WINDOW"
+    mismatched = dict(good)
+    mismatched["canonical_title_norm"] = "not the title"
+    with pytest.raises(CardError):
+        news_events_import({"events": [mismatched]})
+    store = AznewsStore(str(tmp_path / "fields.sqlite"))
+    store.conn.execute(
+        "INSERT INTO events(event_id, week, origin, event_date, impact, body) VALUES (?,?,?,?,?,?)",
+        (
+            good["event_id"],
+            1,
+            "backfill",
+            good["event_date"],
+            3,
+            json.dumps({**good, "categories": 5, "geo": "bad"}),
+        ),
+    )
+    store.conn.commit()
+    store.close()
+    reset_aznews_daily_store()
+    with pytest.raises(CardError):
+        news_events_list({})
+    with pytest.raises(CardError):
+        news_daily_run({"now": "2026-12-29T12:00:00Z", "anchor": "2026-12-29", "items": [], "fixtures": []})
+
+
+def test_r2_p2_import_scans_identity(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("FOURDMAP_AZNEWS_DB", str(tmp_path / "ident.sqlite"))
+    reset_aznews_daily_store()
+    forged = dict(_good_import_event())
+    forged["legal_name"] = "Example Person"
+    with pytest.raises(CardError) as caught:
+        news_events_import({"events": [forged]})
+    assert caught.value.code == "IDENTITY_LEAK"
+    with pytest.raises(CardError) as synced:
+        sync_from_runtime(
+            "https://aziel-runtime.vibelock.workers.dev",
+            payload={"events_response": {"events": [forged]}, "lattice_response": {"points": []}},
+        )
+    assert synced.value.code == "IDENTITY_LEAK"
+    assert news_events_list({})["n"] == 0
+
+
+def test_r2_p3_post_anchor_live_item(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("FOURDMAP_AZNEWS_DB", str(tmp_path / "anchor.sqlite"))
+    reset_aznews_daily_store()
+    first = news_daily_run({"now": "2026-12-29T12:00:00Z", "anchor": "2026-12-29", "items": [], "fixtures": []})
+    assert first["anchor"] == "2026-12-29"
+    second = news_daily_run(
+        {
+            "now": "2026-12-30T12:00:00Z",
+            "items": [
+                {
+                    "title": "Parliament passes national budget",
+                    "date": "2026-12-29",
+                    "primary_source": "reuters",
+                    "wording": "The national parliament passed a federal budget.",
+                }
+            ],
+            "fixtures": [],
+        }
+    )
+    live = [row for row in second["events"] if row["origin"] == "live"]
+    assert live
+    assert live[0]["event_date"] == "2026-12-29"
+
+
+def test_r2_p3_existing_major_skips_empty_gap(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("FOURDMAP_AZNEWS_DB", str(tmp_path / "gap.sqlite"))
+    reset_aznews_daily_store()
+    imported = news_events_import({"events": [_good_import_event()]})
+    assert imported["imported"] == 1
+    result = news_daily_run({"now": "2026-12-29T12:00:00Z", "anchor": "2026-12-29", "items": [], "fixtures": []})
+    assert result["backfill_persisted"] == 0
+    assert result["coverage_gap"] is None
+    status = dispatch("news_backfill_status", {})
+    assert status["coverage_gaps"] == []
+
+
+def test_r2_p3_malformed_url_and_unicode_week(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("FOURDMAP_AZNEWS_DB", str(tmp_path / "url.sqlite"))
+    monkeypatch.setenv("FOURDMAP_LATTICE", str(tmp_path / "lattice.json"))
+    reset_aznews_daily_store()
+    with pytest.raises(CardError) as caught:
+        build_event(
+            {
+                "title": "Parliament passes national budget",
+                "date": "2026-12-22",
+                "primary_source": "reuters",
+                "wording": "The national parliament passed a federal budget.",
+                "sources": [{"outlet": "reuters", "url": "http://[bad", "title": "Budget", "published": "2026-12-22"}],
+            },
+            origin="live",
+            window=live_window("2026-12-22"),
+            recorded_at="2026-12-22T12:00:00Z",
+        )
+    assert caught.value.code == "AZNEWS_SOURCE"
+    httpd = make_server(port=0)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    port = httpd.server_address[1]
+    try:
+        status, body = _post(
+            port,
+            "/v1/news_daily_run",
+            json.dumps(
+                {
+                    "now": "2026-12-29T12:00:00Z",
+                    "items": [
+                        {
+                            "title": "Parliament passes national budget",
+                            "date": "2026-12-29",
+                            "primary_source": "reuters",
+                            "wording": "The national parliament passed a federal budget.",
+                            "sources": [
+                                {
+                                    "outlet": "reuters",
+                                    "url": "http://[bad",
+                                    "title": "Budget",
+                                    "published": "2026-12-29",
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ).encode("utf-8"),
+            {"Content-Type": "application/json"},
+        )
+        assert status == 400
+        assert body.get("ok") is False
+        status, body = _http_json(port, "/v1/aznews/events?week=%C2%B2")
+        assert status == 400
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    rc = main(["--json", "news", "events", "--week", "²"])
+    assert rc == 2
+    captured = capsys.readouterr()
+    assert "Traceback" not in captured.err
+    assert "Traceback" not in captured.out
